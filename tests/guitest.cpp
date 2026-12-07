@@ -18,7 +18,8 @@
 // guitest - FLEX Disk Wrangler's window on the kit: opening (a FLEX disc, a UniFLEX disc, an OS-9 disc it can't open,
 // noise), the menus in the family's order, what is enabled, the rows and their cells, View with FLEX's and UniFLEX's
 // text views, Extract (the files as stored, FLEX names in lower case, UniFLEX names as they are, dated), Copy,
-// Properties and Disc information, and the changes FLEX Disk Wrangler makes to a FLEX disc.
+// Properties and Disc information, the changes FLEX Disk Wrangler makes to a FLEX disc, and the disc map with Clear
+// unused space (series map-flex).
 //   guitest <dir made by flex_check.py make and uniflex_check.py make>        (QT_QPA_PLATFORM=offscreen)
 #include <QAction>
 #include <QApplication>
@@ -30,6 +31,7 @@
 #include <QFileInfo>
 #include <QMenuBar>
 #include <QMimeData>
+#include <QPushButton>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTabBar>
@@ -39,8 +41,10 @@
 #include <cstdio>
 
 #include <diskwrangler/app/appsettings.h>
+#include <diskwrangler/ui/discmap.h>
 #include <diskwrangler/xfer/mime.h>
 #include "../src/mainwindow.h"
+#include "../src/uniflexwrite.h"
 #include "../src/viewer.h"
 
 #include <diskwrangler/device/container.h>
@@ -108,7 +112,7 @@ int main(int argc, char **argv) {
     CHECK(file == wantFile, "File: " + file.join(", "));
     CHECK(edit == QStringList({"&View (text / hex)", "E&xtract to folder...", "|", "&Add files...", "New &directory...", "|", "&Copy", "&Paste", "|",
                                "Re&name...", "P&roperties...", "&Delete", "|", "Volume &name..."}), "Edit: " + edit.join(", "));
-    CHECK(tools == QStringList({"&Check disc", "Disc &information", "|", "Copy &boot loader from...", "&Link boot loader to file", "|",
+    CHECK(tools == QStringList({"&Check disc", "Disc &map...", "Clear &unused space...", "Disc &information", "|", "Copy &boot loader from...", "&Link boot loader to file", "|",
                                 "Keep a .bak copy when saving"}), "Tools: " + tools.join(", "));
 
     printf("basic.dsk\n");
@@ -408,6 +412,145 @@ int main(int argc, char **argv) {
     QTreeWidgetItem *bigRow = childNamed(childNamed(w7->pane("uniflex")->topLevelItem(0), "src"), "big.dat");
     CHECK(bigRow && bigRow->toolTip(0).contains("outside the volume"), "the broken file says why: " + (bigRow ? bigRow->toolTip(0) : QString()));
     delete w7;
+
+    printf("the disc map and Clear unused space (series map-flex)\n");
+    {
+        using dw::fs::Use;
+        auto count = [](const dw::fs::UsageMap &m, Use u) { int n = 0; for (const dw::fs::UsageCell &c : m.cells) n += c.use == u && !c.bad; return n; };
+        auto ownerOf = [](const dw::fs::UsageMap &m, const dw::fs::Path &p) { for (int i = 0; i < m.owners.size(); ++i) if (m.owners[i].path == p) return i; return -1; };
+        auto mapOf = [](MainWindow *x) { x->action(Act::DiscMap)->trigger(); QApplication::processEvents(); return x->discMapWindow(); };
+        auto clearFromMap = [](dw::ui::DiscMapWindow *m) {
+            QPushButton *clear = nullptr;
+            for (QPushButton *b : m->findChildren<QPushButton *>()) if (b->text().startsWith("Clear unused")) clear = b;
+            if (clear && clear->isEnabled()) clear->click();
+            QApplication::processEvents();
+            return clear != nullptr;
+        };
+        // free cells whose bytes (after the ones the filesystem keeps there) aren't all E5
+        auto notFill = [](MainWindow *x, const dw::fs::UsageMap &m) {
+            int n = 0;
+            for (int i = 0; i < m.cells.size(); ++i) {
+                if (!dw::fs::useIsFree(m.cells[i].use)) continue;
+                QByteArray b;
+                x->document()->disc().sectorBytes(m, i, &b);
+                const int from = m.cells[i].keep >= 0 ? m.keeps[m.cells[i].keep].last().second : 0;
+                if (b.mid(from).count(char(0xE5)) != b.size() - from) ++n;
+            }
+            return n;
+        };
+        QTemporaryDir mw;
+        QFile::copy(dir + "/basic.dsk", mw.path() + "/map.dsk");
+        auto *fm = new MainWindow;
+        fm->show();
+        QString err;
+        CHECK(fm->openFile(mw.path() + "/map.dsk") && fm->writable(0) && fm->action(Act::DiscMap)->isEnabled() && fm->action(Act::ClearUnused)->isEnabled(),
+              "basic.dsk: Disc map and Clear unused space enabled");
+        QByteArray progData;
+        fm->document()->disc().volume(0)->read(dw::fs::Path({"PROG.CMD"}), &progData, &err);
+        CHECK(fm->deleteFiles({dw::ui::DiscWindow::Item(0, dw::fs::Path({"README.TXT"}))}, &err), "README.TXT deleted (its chain to the end of the free chain): " + err);
+        dw::ui::DiscMapWindow *m = mapOf(fm);
+        CHECK(m && m->isVisible(), "the map opens beside the window");
+        if (m) {
+            const dw::fs::UsageMap &mp = m->map();
+            printf("  %d cells, %d tracks; system %d, directory %d, file %d, deleted %d, free %d\n", int(mp.cells.size()), int(mp.tracks.size()),
+                   count(mp, Use::System), count(mp, Use::Directory), count(mp, Use::File), count(mp, Use::Deleted), count(mp, Use::FreeBlank));
+            CHECK(mp.tracks.size() == 40 && mp.cells.size() == 400 && mp.tracks[0].ids.value(0) == 1 && mp.notes.isEmpty() && mp.conflicts == 0,
+                  "40 tracks of 10 sectors, IDs from 1, nothing left unsaid");
+            CHECK(count(mp, Use::System) == 3 && mp.units.value(0) == "sector", "track 0's sectors 1, 2 and 4 system; the unit is the logical sector");
+            const int del = ownerOf(mp, dw::fs::Path({"?EADME.TXT"})), prog = ownerOf(mp, dw::fs::Path({"PROG.CMD"}));
+            CHECK(del >= 0 && mp.owners[del].deleted && count(mp, Use::Deleted) > 0, "the deleted README.TXT shown as ?EADME.TXT, a deleted file");
+            QTreeWidgetItem *row = rowNamed(fm->pane(), "PROG.CMD");
+            fm->pane()->clearSelection();
+            if (row) row->setSelected(true);
+            QApplication::processEvents();
+            CHECK(prog >= 0 && m->grid()->highlight().size() == 1 && m->grid()->highlight().contains(prog), "PROG.CMD selected: its cells picked out");
+            int cell = -1;
+            for (int i = 0; i < mp.cells.size() && cell < 0; ++i) if (mp.cells[i].owner == prog) cell = i;
+            fm->pane()->clearSelection();
+            QApplication::processEvents();
+            m->showCell(cell);
+            emit m->grid()->ownerClicked(prog);
+            QApplication::processEvents();
+            CHECK(fm->selectedFiles().size() == 1 && fm->selectedFiles()[0].path == dw::fs::Path({"PROG.CMD"}), "a click on its cell selects PROG.CMD");
+            CHECK(m->detailText().contains("PROG.CMD"), "the sector's details name the file");
+            CHECK(clearFromMap(m), "Clear unused space from the map's button");
+            const dw::fs::UsageMap &after = m->map();
+            QByteArray back;
+            fm->document()->disc().volume(0)->read(dw::fs::Path({"PROG.CMD"}), &back, &err);
+            CHECK(fm->document()->dirty() && count(after, Use::Deleted) == 0 && count(after, Use::FreeData) == 0 && notFill(fm, after) == 0,
+                  "cleared: no deleted file left, every free sector E5 after its link and record number");
+            // a deleted entry keeps only its $FF (a live entry follows it) or is all zero
+            int left = 0;
+            const Flex::Disk *dk = fm->document()->disk();
+            for (const Flex::TS &ts : dk->dirSectors()) {
+                QByteArray b;
+                dk->readSector(ts, &b, &err);
+                for (int i = 0; i < Flex::EntriesPerDirSector; ++i) {
+                    const QByteArray e = b.mid(16 + i * Flex::EntrySize, Flex::EntrySize);
+                    if ((quint8(e[0]) == 0 || quint8(e[0]) & 0x80) && e.mid(1).count('\0') != e.size() - 1) ++left;
+                }
+            }
+            CHECK(back == progData && left == 0 && fm->document()->disc().validateAll().ok(),
+                  "PROG.CMD the same, nothing left of a deleted entry but its mark, the disc checks clean");
+            fm->revert();
+            QApplication::processEvents();
+            CHECK(count(m->map(), Use::Deleted) == 0 && ownerOf(m->map(), dw::fs::Path({"README.TXT"})) >= 0 && count(m->map(), Use::FreeData) == 0,
+                  "Revert (the deletion too): the map shows README.TXT again");
+            m->close();
+        }
+        delete fm;
+
+        // UniFLEX: a raw file drawn in its 8" tracks
+        QFile::copy(dir + "/uf-basic.dsk", mw.path() + "/map-uf.dsk");
+        auto *um = new MainWindow;
+        um->show();
+        CHECK(um->openFile(mw.path() + "/map-uf.dsk") && um->hasUniflex() && um->action(Act::DiscMap)->isEnabled(), "uf-basic.dsk: Disc map enabled");
+        dw::ui::DiscMapWindow *m2 = mapOf(um);
+        if (m2) {
+            const dw::fs::UsageMap &mp = m2->map();
+            // its SIR says double density, two sides, but its 616 blocks aren't whole cylinders of 32: rows of 28
+            CHECK(mp.synthetic && mp.tracks.size() == 22 && mp.tracks[0].ids.size() == 28 && mp.units.value(0) == "block" && mp.conflicts == 0 &&
+                  mp.totals()[int(Use::Unreadable)].sectors == 0,
+                  QString("drawn as %1 rows of %2 blocks, none unreadable; the unit the block").arg(mp.tracks.size()).arg(mp.tracks.value(0).ids.size()));
+            CHECK(mp.cells[0].use == Use::System && mp.cells[1].use == Use::Directory && ownerOf(mp, dw::fs::Path({"src"})) >= 0,
+                  "the boot block, the SIR, the src directory's blocks");
+            CHECK(clearFromMap(m2) && count(m2->map(), Use::FreeData) == 0 && notFill(um, m2->map()) == 0 && um->document()->disc().validateAll().ok(),
+                  "cleared from the map: every free block E5 (a list block after its first 300 bytes); clean");
+            m2->close();
+        } else CHECK(false, "the UniFLEX map opens");
+        delete um;
+
+        // a UniFLEX Winchester (306 cylinders, 6 heads, 17 sectors: 31212 blocks): a strip, its runs listed
+        {
+            QFile f(mw.path() + "/wd.dsk");
+            f.open(QIODevice::WriteOnly);
+            f.write(UniFlex::formatDisc(306, 6, 17, 0xFF, 0x14, QByteArray(), "wd", 0, 0x20000000));
+            f.close();
+        }
+        auto *hm = new MainWindow;
+        hm->show();
+        CHECK(hm->openFile(mw.path() + "/wd.dsk") && hm->hasUniflex(), "a 31212-block UniFLEX Winchester opens");
+        dw::ui::DiscMapWindow *m3 = mapOf(hm);
+        if (m3) {
+            const dw::fs::UsageMap &mp = m3->map();
+            printf("  %d cells, %d runs, %d strip rows, %d blocks a row as tracks\n", int(mp.cells.size()), int(m3->runs().size()), m3->grid()->rows(),
+                   int(mp.tracks.value(0).ids.size()));
+            CHECK(mp.cells.size() == 31212 && mp.tracks.value(0).ids.size() == 17 && m3->grid()->stripWidth() > 0 &&
+                  m3->runsList()->topLevelItemCount() == m3->runs().size() && m3->runs().size() >= 3, "drawn as a strip of runs, listed under it");
+            if (m3->runs().size() > 2) {
+                m3->runsList()->setCurrentItem(m3->runsList()->topLevelItem(2));
+                CHECK(m3->grid()->current() == m3->runs()[2].first, "a row of the runs list goes to its first block");
+            }
+            m3->close();
+        } else CHECK(false, "the Winchester's map opens");
+        delete hm;
+
+        // a damaged disc: its map, and nothing to clear
+        auto *bm = new MainWindow;
+        CHECK(bm->openFile(dir + "/bad-chain.dsk") && bm->action(Act::DiscMap)->isEnabled() && !bm->action(Act::ClearUnused)->isEnabled(),
+              "a damaged disc: Disc map, but no Clear unused space");
+        delete bm;
+    }
 
     printf("discs that aren't FLEX\n");
     auto *w2 = new MainWindow;

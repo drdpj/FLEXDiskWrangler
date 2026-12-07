@@ -17,6 +17,8 @@
  */
 #include "uniflexfs.h"
 
+#include <diskwrangler/fs/usage.h>
+
 #include <functional>
 
 #include <QHash>
@@ -326,8 +328,9 @@ bool Fs::readFile(const Node &n, QByteArray *out, QString *err) const {
     return true;
 }
 
-bool Fs::freeList(QVector<qint64> *blocks, QString *why) const {
+bool Fs::freeList(QVector<qint64> *blocks, QString *why, QVector<qint64> *links) const {
     blocks->clear();
+    if (links) links->clear();
     QSet<qint64> seen;
     QVector<qint64> list = m_sir.listedFree;
     if (m_sir.listedFreeCount > SirFreeMax) { *why = QString("the SIR lists %1 free blocks, more than %2").arg(m_sir.listedFreeCount).arg(SirFreeMax); return false; }
@@ -348,12 +351,85 @@ bool Fs::freeList(QVector<qint64> *blocks, QString *why) const {
         }
         if (list.isEmpty() || !list[0]) return true;
         if (!take(list[0], why)) return where(why);
+        if (links) links->append(list[0]);
         QByteArray blk;
         if (!readBlock(list[0], &blk, why)) return false;
         from = list[0];
         list.clear();
         for (int i = 0; i < SirFreeMax; ++i) list << u24(blk, 3 * i);     // filfr: 100 entries, 300 bytes
     }
+}
+
+void Fs::usage(dw::fs::UsageSink *sink) const {
+    using dw::fs::Use;
+    if (m_nodes.isEmpty()) return;
+    sink->setUnitName("block");
+    const qint64 blocks = imageBlocks();
+    QVector<bool> marked(int(blocks), false);
+    auto mark = [&](qint64 b, Use u, int owner) {
+        if (b < 0 || b >= blocks) return;
+        marked[int(b)] = true;
+        sink->mark(m_disc, b * BlockSize, BlockSize, u, owner, b, BlockSize);
+    };
+    mark(0, Use::System, -1);
+    mark(SirBlock, Use::Directory, -1);
+    for (qint64 b = FirstFdnBlock; b < m_sir.firstDataBlock(); ++b) mark(b, Use::Directory, -1);
+
+    QSet<int> reached;
+    for (int i = 0; i < m_nodes.size(); ++i) {
+        const Node &n = m_nodes[i];
+        const Fdn *f = fdnOf(n);
+        if (!f || !f->busy() || !f->knownType() || f->isDevice() || reached.contains(n.fdn)) continue;
+        reached.insert(n.fdn);
+        QVector<qint64> data, indirect, beyond;
+        QString why;
+        if (!blocksOf(*f, &data, &indirect, &beyond, &why)) continue;          // its problem says why
+        const int owner = sink->owner(dw::fs::Path(pathOf(i)), i == 0 ? QString("/") : QString());
+        const Use u = f->isDir() ? Use::Directory : Use::File;
+        for (const QVector<qint64> *v : {&data, &indirect, &beyond})
+            for (qint64 b : *v) if (b) mark(b, u, owner);
+    }
+
+    // names unlinked: the slot's fdn is 0, its name left as it was
+    for (int i = 0; i < m_nodes.size(); ++i) {
+        const Fdn *f = fdnOf(m_nodes[i]);
+        if (!m_nodes[i].problem.isEmpty() || !f || !f->isDir()) continue;
+        QVector<qint64> data;
+        QString why;
+        if (!blocksOf(*f, &data, nullptr, nullptr, &why)) continue;
+        QByteArray dir;
+        for (qint64 b : data) {
+            QByteArray blk(BlockSize, '\0');
+            if (b && !readBlock(b, &blk, &why)) break;
+            dir += blk;
+        }
+        dir.truncate(int(f->size));
+        for (int o = 0; o + DirEntrySize <= dir.size(); o += DirEntrySize) {
+            if (u16(dir, o)) continue;
+            QByteArray name = dir.mid(o + 2, NameLength);
+            const int nul = name.indexOf('\0');
+            if (nul >= 0) name.truncate(nul);
+            if (name.isEmpty()) continue;
+            QStringList p = pathOf(i);
+            p << QString::fromLatin1(name);
+            sink->owner(dw::fs::Path(p), printable("/" + p.join('/')) + " (deleted)", true);
+        }
+    }
+
+    QVector<qint64> free, links;
+    QString why;
+    freeList(&free, &why, &links);                                // as far as it can be followed
+    const QSet<qint64> isLink(links.begin(), links.end());
+    const dw::fs::KeepRanges list = {qMakePair(0, 3 * SirFreeMax)};
+    for (qint64 b : free) {
+        if (b < 0 || b >= blocks || marked[int(b)]) continue;
+        marked[int(b)] = true;
+        sink->markFree(m_disc, b * BlockSize, BlockSize, isLink.contains(b) ? list : dw::fs::KeepRanges(), -1, b, BlockSize);
+    }
+    for (qint64 b = m_sir.swapStart; m_sir.swapSize > 0 && b < m_sir.swapStart + m_sir.swapSize && b < blocks; ++b)
+        if (!marked[int(b)]) mark(b, Use::System, -1);
+    for (qint64 b = m_sir.firstDataBlock(); b <= m_sir.lastBlock && b < blocks; ++b)
+        if (!marked[int(b)]) mark(b, Use::Lost, -1);
 }
 
 dw::fs::Report Fs::check() const {

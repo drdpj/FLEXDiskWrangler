@@ -32,7 +32,8 @@
 // change; and makeBlank lays a new disc out as NEWDISK does. docs/disc-format.md ("How FLEX writes") has each rule and
 // the FMS routine it comes from. Every change is staged in the container, refuses what FLEX refuses, and ends by
 // reading the disc again (so reload() gives exactly the state a change leaves). No change keeps a rollback of its own:
-// the caller's Disc::transact puts the container back if one fails half way.
+// the caller's Disc::transact puts the container back if one fails half way. usage() reports the disc map into the
+// core's UsageSink; the rest of the core's interfaces are flexvolume.h's.
 #pragma once
 
 #include <QByteArray>
@@ -42,6 +43,8 @@
 
 #include <diskwrangler/device/linear.h>
 #include <diskwrangler/fs/volume.h>
+
+namespace dw { namespace fs { class UsageSink; } }
 
 namespace Flex {
 
@@ -151,6 +154,20 @@ public:
     bool chain(const File &f, QVector<TS> *out, QString *why) const;
 
     dw::fs::Report check() const;
+
+    // ----- the disc map (series map-flex; the core's fs/usage.h). Units are logical sectors from 0 (the disc's bytes /
+    // 256). Track 0's sectors 1, 2 (the boot loader) and 4 are system, the SIR and the directory's chain directory;
+    // each file's chain (a random file's two map sectors first) belongs to it, as far as it can be followed; the free
+    // chain is free, its bytes 0-3 (the link and the record number) kept by a wipe; a deleted file ($FF in its first
+    // byte, the rest of the entry kept) owns its old chain while that is still whole in the free chain (start to end
+    // in its count, every sector free and claimed by no other deleted entry), named "?AME.EXT"; sectors after track 0
+    // that nothing holds are lost. Other sectors of track 0 (a short track 0's padding) are left to nobody.
+    void usage(dw::fs::UsageSink *sink) const;
+    // Clearing a deleted file's entry (discmap.md, "Never-used and deleted slots"): FLEX's search stops at the first
+    // never-used slot, so a deleted entry after the last file's (in the directory's chain order) becomes never used,
+    // all zero; one before it keeps its first byte and has the other 23 zeroed. A never-used slot (first byte 0) holding
+    // anything else is zeroed. *entries counts the slots changed. Ends with a reload.
+    bool eraseDeleted(int *entries, QString *err);
 
     // ----- writing (series flex-2). Names are given as stored ("NAME.EXT", upper case); the caller checks them
     // against the name rules. Each refuses with FLEX's reason where FLEX refuses.

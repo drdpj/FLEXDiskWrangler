@@ -12,6 +12,10 @@
 #                                        changes made by flexdw (new, put, copy, rm, mv, attr, title) against this
 #                                        file's own model of how FLEX writes (Fms, from docs/disc-format.md, "How FLEX
 #                                        writes"): the images byte for byte after every step, and the same refusals
+#   flex_check.py map IMAGE MAP.json     (MAP.json: `flexdw map --tracks --json` of a raw image) every sector's kind,
+#                                        owner and number in the disc map against this reader's own (below, mapped())
+#   flex_check.py wipe BEFORE AFTER MAP.json FILL [--keep-deleted]
+#                                        what `flexdw wipe` changed (below, wiped())
 #
 # Run with python3 -I (the images are untrusted data).
 import hashlib
@@ -169,6 +173,180 @@ class Disc:
         for ts in fsecs:
             claim(ts, 'free')
         return errs
+
+
+# ----------------------------------------------------------------------------------------------- the disc map
+
+def mapped(d):
+    """This reader's disc map of a raw FLEX image (the plan's discmap.md and docs/disc-format.md): {(t, s): (letter,
+    owner)}, owner a path ("/NAME.EXT", a deleted file's "/?AME.EXT") or None, and the deleted files' labels. Track 0's
+    sectors 1, 2 and 4 are B, the SIR D, the directory's chain D; each file owns its chain from its start sector as far as
+    links go, to its end sector, at most its count (#); the free chain from the SIR's first free sector, to 0/0, off the
+    disc or a loop, is free (. all bytes 4-255 alike, o otherwise); a deleted entry (bit 7 of its first byte) whose chain
+    from its start reaches its end sector in exactly its count through free-chain sectors only, and shares no sector
+    with another such entry, owns those sectors (x); sectors after track 0 nothing names are lost (!); other sectors of
+    track 0, -. A sector named twice keeps the first use (in that order)."""
+    cells = {}
+
+    def claim(ts, letter, owner=None):
+        if d.ok_ts(ts) and ts not in cells:
+            cells[ts] = (letter, owner)
+    for s_ in (1, 2, 4):
+        claim((0, s_), 'B')
+    claim((0, 3), 'D')
+    dsecs, _ = d.walk((0, 5))
+    for ts in dsecs:
+        claim(ts, 'D')
+    raw = []
+    for ts in dsecs:
+        b = d.sector(ts)
+        raw += [b[16 + i * 24:40 + i * 24] for i in range(10)]
+    for e in raw:
+        if e[0] == 0 or e[0] & 0x80:
+            continue
+        name = e[0:8].split(b'\0')[0].decode('latin-1')
+        ext = e[8:11].split(b'\0')[0].decode('latin-1')
+        count, end = struct.unpack('>H', e[17:19])[0], (e[15], e[16])
+        ts, seen, n = (e[13], e[14]), set(), 0
+        while n < count and ts != (0, 0) and d.ok_ts(ts) and ts not in seen:
+            seen.add(ts)
+            claim(ts, '#', '/' + name + ('.' + ext if ext else ''))
+            n += 1
+            if ts == end:
+                break
+            ts = tuple(d.sector(ts)[0:2])
+    free, _ = d.walk(d.first_free)
+    fset = set(free)
+    gone, claims = [], {}
+    for e in raw:
+        if not e[0] & 0x80:
+            continue
+        count, start, end = struct.unpack('>H', e[17:19])[0], (e[13], e[14]), (e[15], e[16])
+        chain, ts, whole = [], start, False
+        while count and len(chain) < count and ts in fset and ts not in chain:
+            chain.append(ts)
+            if ts == end:
+                whole = len(chain) == count
+                break
+            ts = tuple(d.sector(ts)[0:2])
+        if whole:
+            name = e[1:8].split(b'\0')[0].decode('latin-1')
+            ext = e[8:11].split(b'\0')[0].decode('latin-1')
+            gone.append(('?' + name + ('.' + ext if ext else ''), chain))
+            for ts in chain:
+                claims[ts] = claims.get(ts, 0) + 1
+    deleted, labels = {}, []
+    for name, chain in gone:
+        if all(claims[ts] == 1 for ts in chain):
+            labels.append(name + ' (deleted)')
+            for ts in chain:
+                deleted[ts] = '/' + name
+    for ts in free:
+        if ts in deleted:
+            claim(ts, 'x', deleted[ts])
+        else:
+            b = d.sector(ts)[4:]
+            claim(ts, '.' if b.count(b[0:1]) == len(b) else 'o')
+    for t in range(1, d.last_track + 1):
+        for s_ in range(1, d.spt + 1):
+            claim((t, s_), '!')
+    for s_ in range(1, d.t0 + 1):
+        claim((0, s_), '-')
+    return cells, labels
+
+
+def check_map(image, mapjson):
+    with open(image, 'rb') as fh:
+        d = Disc(fh.read())
+    r = json.load(open(mapjson))['result']
+    tracks = r.get('tracks')
+    if tracks is None or len(tracks) != d.last_track + 1 or any(t['head'] != 0 for t in tracks):
+        print('not checked: the map is not drawn in the raw image\'s FLEX tracks')
+        return 2
+    cells, labels = mapped(d)
+    owners = r['owners']
+    problems = []
+    for t in tracks:
+        want_n = d.t0 if t['cyl'] == 0 else d.spt
+        if t['ids'] != list(range(1, want_n + 1)):
+            problems.append('track %d: ids %s' % (t['cyl'], t['ids'][:5]))
+            continue
+        for i, sid in enumerate(t['ids']):
+            ts = (t['cyl'], sid)
+            letter, owner = cells[ts]
+            o = t['owner'][i]
+            have = owners[o]['path'] if o >= 0 else None
+            unit = sector_offset(ts, d.spt, d.t0) // SEC
+            if t['use'][i] != letter or have != owner or (letter != '-' and t['unit'][i] != unit):
+                problems.append('%d/%d: %s %s unit %s, this reader %s %s unit %d' % (ts + (t['use'][i], have, t['unit'][i], letter, owner, unit)))
+    theirs = sorted(o['label'] for o in owners if o['deleted'] and any(o is owners[k] for t in tracks for k in t['owner'] if k >= 0))
+    if theirs != sorted(labels):
+        problems.append('deleted files: %s, this reader %s' % (theirs, sorted(labels)))
+    if problems:
+        print('%d differences:\n  ' % len(problems) + '\n  '.join(problems[:20]))
+        return 1
+    n = {k: sum(1 for c in cells.values() if c[0] == k) for k in 'BD#.ox!-'}
+    print('ok: %d sectors (%s), %d deleted file%s' % (len(cells), ' '.join('%s %d' % (k, v) for k, v in n.items() if v),
+                                                    len(labels), '' if len(labels) == 1 else 's'))
+    return 0
+
+
+def check_wipe(before, after, mapjson, fill, keep):
+    """What clearing changed: the free and deleted sectors the map showed hold FILL in bytes 4-255 and their first four
+    bytes as they were; without --keep-deleted every deleted entry after the last file's entry is all zero, one before
+    it keeps its first byte and is zero after it, and every never-used slot is zero; with it the directory is as it
+    was; nothing else changed: the boot sectors, the SIR, every file's sectors, lost sectors. The files read the same
+    and the disc's errors are those it had."""
+    with open(before, 'rb') as fh:
+        a = Disc(fh.read())
+    with open(after, 'rb') as fh:
+        b = Disc(fh.read())
+    r = json.load(open(mapjson))['result']
+    problems = []
+    letters = {}
+    for t in r['tracks']:
+        for i, sid in enumerate(t['ids']):
+            letters[(t['cyl'], sid)] = t['use'][i]
+    dsecs, _ = a.walk((0, 5))
+    slots = []
+    for ts in dsecs:
+        x = a.sector(ts)
+        slots += [(ts, i, x[16 + i * 24:40 + i * 24]) for i in range(10)]
+    last_live = max([k for k, (_, _, e) in enumerate(slots) if e[0] and not e[0] & 0x80], default=-1)
+    want_dir = {}
+    for k, (ts, i, e) in enumerate(slots):
+        if keep or (e[0] and not e[0] & 0x80):
+            w = e
+        elif e[0] & 0x80 and k < last_live:
+            w = e[0:1] + bytes(23)
+        else:
+            w = bytes(24)
+        want_dir.setdefault(ts, bytearray(a.sector(ts)))[16 + i * 24:40 + i * 24] = w
+    cleared = 0
+    for ts, letter in letters.items():
+        old, new = a.sector(ts), b.sector(ts)
+        if ts in want_dir:
+            want = bytes(want_dir[ts])
+        elif letter in '.ox':
+            want = old[0:4] + bytes([fill]) * 252
+            cleared += old != want
+        else:
+            want = old
+        if new != want:
+            problems.append('%d/%d (%s): bytes %s changed wrongly' % (ts + (letter, [k for k in range(SEC) if new[k] != want[k]][:6])))
+    if len(a.d) != len(b.d):
+        problems.append('the image changed size')
+    ra, rb = read(before), read(after)
+    if [(f['name'], f['sha256']) for f in ra['files']] != [(f['name'], f['sha256']) for f in rb['files']]:
+        problems.append('the files read differently')
+    if bool(ra['errors']) != bool(rb['errors']):
+        problems.append('errors before %s, after %s' % (ra['errors'], rb['errors']))
+    if problems:
+        print('%d problems:\n  ' % len(problems) + '\n  '.join(problems[:20]))
+        return 1
+    print('ok: %d sectors cleared to %02X, the directory %s, %d files the same' %
+          (cleared, fill, 'as it was' if keep else 'without deleted entries', len(ra['files'])))
+    return 0
 
 
 def read(path):
@@ -870,6 +1048,10 @@ def main():
         print(json.dumps(read(sys.argv[2]), indent=1))
     elif len(sys.argv) >= 4 and sys.argv[1] == 'compare':
         sys.exit(1 if compare(sys.argv[2], sys.argv[3:]) else 0)
+    elif len(sys.argv) == 4 and sys.argv[1] == 'map':
+        sys.exit(check_map(sys.argv[2], sys.argv[3]))
+    elif len(sys.argv) in (6, 7) and sys.argv[1] == 'wipe':
+        sys.exit(check_wipe(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5], 16), sys.argv[6:] == ['--keep-deleted']))
     elif len(sys.argv) in (4, 5) and sys.argv[1] == 'writes':
         sys.exit(1 if writes(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) == 5 else None) else 0)
     else:

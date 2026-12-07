@@ -1,0 +1,312 @@
+{
+    "changes": [
+    ],
+    "command": "map",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_u.dsk",
+    "ok": true,
+    "result": {
+        "conflicts": 0,
+        "notes": [
+        ],
+        "owners": [
+            {
+                "deleted": false,
+                "label": "/",
+                "path": "/",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/.badblocks",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/readme",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/Prog",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/bin",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/src",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/fourteen_chars",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/dev",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/empty",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/bin/hello",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/src/sub",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/src/also.c",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/src/holey",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": false,
+                "path": "/src/big.dat",
+                "vol": "uniflex"
+            },
+            {
+                "deleted": true,
+                "label": "/GAME.CMD (deleted)",
+                "path": "/GAME.CMD",
+                "vol": "uniflex"
+            }
+        ],
+        "runs": [
+            {
+                "count": 1,
+                "first": 0,
+                "from": "0/0/1",
+                "owner": -1,
+                "to": "0/0/1",
+                "unit": 0,
+                "use": "system",
+                "vol": "uniflex"
+            },
+            {
+                "count": 5,
+                "first": 1,
+                "from": "0/0/2",
+                "owner": -1,
+                "to": "0/0/6",
+                "unit": 1,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 6,
+                "from": "0/0/7",
+                "owner": 0,
+                "to": "0/0/7",
+                "unit": 6,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 7,
+                "from": "0/0/8",
+                "owner": 2,
+                "to": "0/0/8",
+                "unit": 7,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 2,
+                "first": 8,
+                "from": "0/0/9",
+                "owner": 3,
+                "to": "0/0/10",
+                "unit": 8,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 10,
+                "from": "0/0/11",
+                "owner": 4,
+                "to": "0/0/11",
+                "unit": 10,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 11,
+                "from": "0/0/12",
+                "owner": 9,
+                "to": "0/0/12",
+                "unit": 11,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 12,
+                "from": "0/0/13",
+                "owner": 5,
+                "to": "0/0/13",
+                "unit": 12,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 13,
+                "from": "0/0/14",
+                "owner": 10,
+                "to": "0/0/14",
+                "unit": 13,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 14,
+                "from": "0/0/15",
+                "owner": 11,
+                "to": "0/0/15",
+                "unit": 14,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 2,
+                "first": 15,
+                "from": "0/0/16",
+                "owner": 12,
+                "to": "0/0/17",
+                "unit": 15,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 164,
+                "first": 17,
+                "from": "0/0/18",
+                "owner": 13,
+                "to": "6/0/13",
+                "unit": 17,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 181,
+                "from": "6/0/14",
+                "owner": 6,
+                "to": "6/0/14",
+                "unit": 181,
+                "use": "file",
+                "vol": "uniflex"
+            },
+            {
+                "count": 1,
+                "first": 182,
+                "from": "6/0/15",
+                "owner": 7,
+                "to": "6/0/15",
+                "unit": 182,
+                "use": "directory",
+                "vol": "uniflex"
+            },
+            {
+                "count": 90,
+                "first": 183,
+                "from": "6/0/16",
+                "owner": -1,
+                "to": "9/0/21",
+                "unit": 183,
+                "use": "free",
+                "vol": "uniflex"
+            },
+            {
+                "count": 10,
+                "first": 273,
+                "from": "9/0/22",
+                "owner": -1,
+                "to": "10/0/3",
+                "unit": 273,
+                "use": "freeData",
+                "vol": "uniflex"
+            },
+            {
+                "count": 317,
+                "first": 283,
+                "from": "10/0/4",
+                "owner": -1,
+                "to": "21/0/12",
+                "unit": 283,
+                "use": "free",
+                "vol": "uniflex"
+            },
+            {
+                "count": 16,
+                "first": 600,
+                "from": "21/0/13",
+                "owner": -1,
+                "to": "21/0/28",
+                "unit": 600,
+                "use": "system",
+                "vol": "uniflex"
+            }
+        ],
+        "sectors": 616,
+        "synthetic": true,
+        "totals": {
+            "directory": {
+                "bytes": 5120,
+                "sectors": 10
+            },
+            "file": {
+                "bytes": 88064,
+                "sectors": 172
+            },
+            "free": {
+                "bytes": 208384,
+                "sectors": 407
+            },
+            "freeData": {
+                "bytes": 5120,
+                "sectors": 10
+            },
+            "system": {
+                "bytes": 8704,
+                "sectors": 17
+            }
+        },
+        "units": [
+            {
+                "unit": "block",
+                "vol": "uniflex"
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}

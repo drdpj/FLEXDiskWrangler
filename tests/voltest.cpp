@@ -18,7 +18,8 @@
 // voltest - FLEX Disk Wrangler's discs through DiskWranglerCore's filesystem interface: detection by tiers, the
 // FLEX volume as a dw::fs::Disc (listing, reading, attributes, the check), changes made as FLEX makes them, each in a
 // transaction, a faithful reload, Save As, and the sample discs; and UniFLEX discs, read (series uniflex-1) and
-// changed (series uniflex-2); a FLEX disc in an ImageDisk file (series containers).
+// changed (series uniflex-2); a FLEX disc in an ImageDisk file (series containers); the disc map and clearing unused
+// space (series map-flex).
 //   voltest <dir made by flex_check.py make and uniflex_check.py make> [<the sample FLEX discs' folder>
 //           [<the UniFLEX sample discs' folder>]]
 #include <QCoreApplication>
@@ -30,6 +31,7 @@
 #include <functional>
 
 #include <diskwrangler/app/clock.h>
+#include <diskwrangler/fs/usage.h>
 
 #include "../src/flextext.h"
 #include "../src/flexvolume.h"
@@ -821,6 +823,109 @@ static void uniflexSamples(const QString &dir) {
     CHECK(n == 37, QString("%1 UniFLEX samples").arg(n));
 }
 
+static int countUse(const dw::fs::UsageMap &m, dw::fs::Use u) {
+    int n = 0;
+    for (const dw::fs::UsageCell &c : m.cells) n += c.use == u && !c.bad;
+    return n;
+}
+
+// The disc map and clearing (series map-flex), through dw::fs::Disc: what the map holds, that it agrees with the
+// volume's free space, and that a wipe changes only free space and deleted entries, leaves a disc that checks clean and
+// reloads faithfully, and is undone by Revert. The bytes, sector by sector, are flex_check.py's and uniflex_check.py's
+// (map_real.sh).
+static void discMap(const QString &dir, const QString &work) {
+    using dw::fs::Use;
+    printf("the disc map and clearing: FLEX\n");
+    QString err;
+    const QString path = work + "/map.dsk";
+    QFile::remove(path);
+    QFile::copy(dir + "/basic.dsk", path);
+    Flex::OpenedDisc od;
+    CHECK(openDisc(path, &od, &err) && od.readOnlyWhy(0).isEmpty(), "basic.dsk opens writable: " + err);
+    if (!od.disk()) return;
+    dw::fs::Disc &disc = od.disc();
+    dw::fs::Volume *v = disc.volume(0);
+    CHECK(v->hasUsage(), "FLEX has a disc map");
+    const Flex::File readme = od.disk()->files()[od.disk()->indexOf("README.TXT")];
+    CHECK(disc.transact([&](QString *e) { return v->remove(Path({"README.TXT"}), e); }, &err), "README.TXT deleted: " + err);
+    dw::fs::UsageMap m;
+    CHECK(disc.usage(&m, &err) && !m.synthetic && m.tracks.size() == od.disk()->tracks() && m.conflicts == 0, "the map: the SIR's tracks: " + err);
+    int owner = -1;
+    for (int i = 0; i < m.owners.size(); ++i)
+        if (m.owners[i].deleted) owner = i;
+    CHECK(owner >= 0 && m.owners[owner].label == "?EADME.TXT (deleted)" && countUse(m, Use::Deleted) == readme.sectors,
+          QString("the deleted README.TXT: \"%1\", %2 sectors").arg(owner >= 0 ? m.owners[owner].label : QString()).arg(countUse(m, Use::Deleted)));
+    const int freeCells = countUse(m, Use::FreeBlank) + countUse(m, Use::FreeData) + countUse(m, Use::Deleted);
+    CHECK(freeCells == od.disk()->sir().freeCount, QString("free cells %1, the SIR's free count %2").arg(freeCells).arg(od.disk()->sir().freeCount));
+    CHECK(m.tracks[0].ids.size() == od.disk()->sectorsPerTrack() && m.cells[0].use == Use::System && m.cells[2].use == Use::Directory &&
+          m.cells[3].use == Use::System && m.cells[4].use == Use::Directory, "track 0: boot sectors, the SIR, sector 4, the directory");
+    const QByteArray before = staged(od);
+    const QString state = describe(*od.disk());
+    const int deleted = od.disk()->deletedEntries();          // basic.dsk's own deleted entry, and README.TXT's
+    dw::fs::WipeResult r;
+    CHECK(deleted == 2 && disc.wipe(dw::fs::WipeOptions(), &r, &err, true) && r.entries == deleted && r.sectors == freeCells &&
+          staged(od) == before && describe(*od.disk()) == state,
+          QString("dry run: %1 sectors, %2 entries; nothing staged").arg(r.sectors).arg(r.entries));
+    CHECK(disc.wipe(dw::fs::WipeOptions(), &r, &err) && r.entries == deleted, "cleared: " + err);
+    const QString after = describe(*od.disk());
+    QString re;
+    CHECK(v->check().ok() && v->reload(&re) && describe(*od.disk()) == after, "checks clean, a faithful reload");
+    dw::fs::UsageMap m2;
+    CHECK(disc.usage(&m2, &err) && countUse(m2, Use::FreeData) == 0 && countUse(m2, Use::Deleted) == 0 &&
+          countUse(m2, Use::FreeBlank) == freeCells, "no old data or deleted file left in free space");
+    const QByteArray now = staged(od);
+    const qint64 at = qint64(readme.start.t * od.disk()->sectorsPerTrack() + readme.start.s - 1) * Flex::SectorSize;
+    CHECK(now.mid(int(at), 4) == before.mid(int(at), 4) && now.mid(int(at) + 4, 252) == QByteArray(252, char(0xE5)),
+          "README.TXT's first sector: its link and record number kept, the rest E5");
+    disc.revert();
+    CHECK(staged(od) == slurp(path) && describe(*od.disk()) != after, "Revert: the file as it was");
+
+    printf("the disc map and clearing: UniFLEX\n");
+    const QString upath = work + "/map-uf.dsk";
+    QFile::remove(upath);
+    QFile::copy(dir + "/uf-basic.dsk", upath);
+    Flex::OpenedDisc uo;
+    CHECK(openUniflex(upath, &uo, &err) && uo.readOnlyWhy(0).isEmpty(), "uf-basic.dsk opens writable: " + err);
+    if (!uo.uniflex()) return;
+    dw::fs::Disc &ud = uo.disc();
+    dw::fs::Volume *uv = ud.volume(0);
+    CHECK(ud.transact([&](QString *e) { return uv->write(Path(), "GONE", QByteArray(3000, 'g'), {}, QDateTime(), false, e)
+                                               && uv->remove(Path({"GONE"}), e); }, &err), "GONE put and removed: " + err);
+    dw::fs::UsageMap um;
+    CHECK(ud.usage(&um, &err) && um.synthetic && um.conflicts == 0, "the map: the raw file drawn in tracks: " + err);
+    const dw::device::RawLayout l = ud.mapLayout();
+    CHECK(l.seclen == 512 && l.cyls * l.heads * l.sectrk >= uo.uniflex()->imageBlocks() &&
+          (l.cyls - 1) * l.heads * l.sectrk < uo.uniflex()->imageBlocks(),
+          QString("%1 cylinders, %2 sides, %3 blocks a track").arg(l.cyls).arg(l.heads).arg(l.sectrk));
+    int gone = 0;
+    for (const dw::fs::UsageOwner &o : um.owners) gone += o.deleted && o.path.parts == QStringList{"GONE"};
+    const int ufree = countUse(um, Use::FreeBlank) + countUse(um, Use::FreeData);
+    CHECK(gone == 1 && ufree == uo.uniflex()->sir().freeBlocks, QString("the unlinked name GONE; free blocks %1, the SIR's %2").arg(ufree).arg(uo.uniflex()->sir().freeBlocks));
+    CHECK(um.cells[0].use == Use::System && um.cells[1].use == Use::Directory && um.cells[2].use == Use::Directory, "the boot block, the SIR, the fdns");
+    const QString ustate = describe(*uo.uniflex());
+    CHECK(ud.wipe(dw::fs::WipeOptions(), &r, &err) && r.entries == 1 && r.sectors > 0, QString("cleared: %1 blocks, %2 name; %3").arg(r.sectors).arg(r.entries).arg(err));
+    const QString uafter = describe(*uo.uniflex());
+    CHECK(uafter == ustate && uv->check().ok() && uv->reload(&re) && describe(*uo.uniflex()) == uafter, "the tree as it was, checks clean, a faithful reload");
+    dw::fs::UsageMap um2;
+    gone = 0;
+    if (ud.usage(&um2, &err))
+        for (const dw::fs::UsageOwner &o : um2.owners) gone += o.deleted;
+    CHECK(countUse(um2, Use::FreeData) == 0 && gone == 0, "no old data, no unlinked name left");
+
+    printf("the disc map: a FLEX disc in an ImageDisk file has the raw file's\n");
+    Flex::OpenedDisc im, rw;
+    const QString imd = work + "/short0.imd";
+    if (openDisc(imd, &im, &err) && openDisc(work + "/short0-from-imd.dsk", &rw, &err)) {
+        dw::fs::UsageMap a, b;
+        CHECK(im.disc().usage(&a, &err) && rw.disc().usage(&b, &err) && !a.synthetic && a.cells.size() == b.cells.size() &&
+              a.tracks[0].ids.size() == 15, "both mapped, track 0 of 15 sectors");
+        bool same = a.cells.size() == b.cells.size();
+        for (int i = 0; same && i < a.cells.size(); ++i)
+            same = a.cells[i].use == b.cells[i].use && a.cells[i].unit == b.cells[i].unit && a.cells[i].owner == b.cells[i].owner;
+        CHECK(same, "cell for cell the same kinds, owners and sector numbers");
+    } else CHECK(false, "short0.imd and its raw copy (made by the containers section) open: " + err);
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: voltest <dir made by flex_check.py make and uniflex_check.py make> [<sample discs> [<UniFLEX samples>]]\n"); return 2; }
@@ -833,6 +938,7 @@ int main(int argc, char **argv) {
     newDiscs(dir, work);
     track0(dir, work);
     containers(dir, work);
+    discMap(dir, work);
     faults(dir);
     names();
     uniflexBasic(dir, work);

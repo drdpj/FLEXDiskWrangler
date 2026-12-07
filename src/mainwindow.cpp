@@ -161,6 +161,9 @@ dw::ui::DiscWindow::ActionSpec MainWindow::actionSpec(Act a) const {
     case Act::Delete: return {"&Delete", dw::deleteKeys(), "Delete", QString()};
     case Act::NewDirectory: return {"New &directory...", {QKeySequence("F7")}, "New dir",
                                     "New directory - on UniFLEX discs; a FLEX disc has one directory"};
+    case Act::DiscMap: return {"Disc &map...", {}, QString(), "What every sector of the disc holds"};
+    case Act::ClearUnused: return {"Clear &unused space...", {}, QString(),
+                                   "Fill the sectors no file uses, and erase what deleted files left in the directory"};
     default: return {};                // no Add folder: FLEX has no folders, and a UniFLEX folder is made, then filled
     }
 }
@@ -219,6 +222,7 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     QMenu *tools = menuBar()->addMenu("&Tools");
     m_actCheck = tools->addAction("&Check disc", this, &MainWindow::checkDisc);
     m_actCheck->setShortcut(QKeySequence("Ctrl+K"));
+    tools->addActions({action(Act::DiscMap), action(Act::ClearUnused)});
     m_actInfo = tools->addAction("Disc &information", this, &MainWindow::discInfo);
     m_actInfo->setShortcut(QKeySequence("Ctrl+I"));
     tools->addSeparator();

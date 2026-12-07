@@ -20,6 +20,7 @@
 #include <QFileInfo>
 
 #include <diskwrangler/app/clock.h>
+#include <diskwrangler/fs/usage.h>
 
 #include "uniflexwrite.h"
 
@@ -222,6 +223,13 @@ bool FlexVolume::setVolumeAttrs(const dw::fs::AttrValues &a, QString *err) {
     return true;
 }
 
+bool FlexVolume::usage(dw::fs::UsageSink *sink, QString *) const {
+    m_d->usage(sink);
+    return true;
+}
+
+bool FlexVolume::eraseDeleted(dw::fs::WipeResult *result, QString *err) { return m_d->eraseDeleted(&result->entries, err); }
+
 // ------------------------------------------------------------------------------------------------ the opened disc
 
 // track0: a short track 0 stored at its own size (0: a full track).
@@ -296,6 +304,33 @@ bool OpenedDisc::open(const QString &path, const UniFlex::ProbeResult &r, QStrin
 // The file as it is, in 512-byte blocks (a part block at its end padded): the Fs knows which blocks the volume needs.
 // In an ImageDisk, DSK or TeleDisk file: its stored bytes, block n at n x 512 (cylinder by cylinder, side 0 then side 1,
 // sectors in ID order: the kernel's driver numbers side 1's sectors on from side 0's, or from 1 again on an OMTI disc).
+// How the disc map draws a raw UniFLEX file, which is opened as one block a track. A floppy whose volume and swap
+// space (the SIR's) are whole 8" cylinders of at most 80: in those tracks, 8 blocks a side single density, 16 double
+// (sdenf), both sides of a cylinder when ssidf says two (TSC's driver: block n is sector n mod S + 1 of track n / S, the
+// cylinder track / 2, the side its low bit), sectors numbered from 1 on each side. Anything else (a Winchester, sdenf
+// $FF: wd0.dsk is 306 cylinders of 6 heads of 17 sectors) in rows of 17 blocks when the volume and swap space are whole
+// rows of 17 (an ST-506 drive's track), else the longest row of 8 to 32 that divides them, else 16. Blocks the volume
+// or its swap space needs that the file hasn't got are drawn unreadable (C012_1 has lost the last block of its swap).
+dw::device::RawLayout OpenedDisc::uniflexMapLayout(const UniFlex::Sir &s, qint64 blocks) {
+    dw::device::RawLayout l;
+    l.seclen = UniFlex::BlockSize;
+    l.firstId = 1;
+    const qint64 need = qMax(blocks, s.imageBlocks());
+    l.sectrk = s.density == 0 ? 8 : 16;
+    l.heads = !s.winchester() && s.sides ? 2 : 1;
+    const qint64 perCyl = qint64(l.sectrk) * l.heads;
+    if (s.winchester() || s.imageBlocks() % perCyl || s.imageBlocks() / perCyl > 80) {
+        l.heads = 1;
+        l.sectrk = 16;
+        if (s.imageBlocks() % 17 == 0) l.sectrk = 17;
+        else
+            for (int n = 32; n >= 8; --n)
+                if (s.imageBlocks() % n == 0) { l.sectrk = n; break; }
+    }
+    l.cyls = int(qMax<qint64>(1, (need + qint64(l.sectrk) * l.heads - 1) / (qint64(l.sectrk) * l.heads)));
+    return l;
+}
+
 bool OpenedDisc::attach(const UniFlex::ProbeResult &r, QString *err) {
     qint64 bytes = 0;
     if (m_img.kind() == dw::device::Kind::Raw) {
@@ -313,6 +348,7 @@ bool OpenedDisc::attach(const UniFlex::ProbeResult &r, QString *err) {
     }
     detach();
     m_disc.setContainer(&m_img);
+    m_disc.setMapLayout(m_img.kind() == dw::device::Kind::Raw ? uniflexMapLayout(r.sir, bytes / UniFlex::BlockSize) : dw::device::RawLayout());
     auto fs = std::make_unique<UniFlex::Fs>();
     if (!fs->attach(dw::device::Linear(&m_img, dw::device::SideOrder(), bytes), err)) return false;
     m_ufs = std::move(fs);
@@ -329,6 +365,7 @@ bool OpenedDisc::attach(const ProbeResult &r, QString *err) {
     if (!flexLinear(&m_img, r, &bytes, err)) return false;
     detach();
     m_disc.setContainer(&m_img);
+    m_disc.setMapLayout(dw::device::RawLayout());             // the map draws FLEX's own tracks
     auto disk = std::make_unique<Disk>();
     if (!disk->attach(dw::device::Linear(&m_img, dw::device::SideOrder(), bytes), err)) return false;
     m_disk = std::move(disk);

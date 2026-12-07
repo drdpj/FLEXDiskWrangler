@@ -65,6 +65,10 @@ public:
     bool setVolumeAttrs(const dw::fs::AttrValues &a, QString *err) override;
     dw::fs::Report check() const override { return m_fs->check(); }
     bool reload(QString *err) override { return m_fs->reload(err); }
+    // The disc map (core v1.7.0): Fs::usage; clearing zeroes the names unlink left (Writer::clearUnlinkedNames).
+    bool hasUsage() const override { return true; }
+    bool usage(dw::fs::UsageSink *sink, QString *err) const override;
+    bool eraseDeleted(dw::fs::WipeResult *result, QString *err) override;
 
     dw::fs::Entry entryOf(int node) const;
 

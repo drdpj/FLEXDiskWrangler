@@ -66,6 +66,10 @@ public:
     // The SIR's names (14 bytes, NUL-padded) and file system number. No UniFLEX utility changes them on a made disc;
     // the program writes the fields and the SIR's update time.
     bool setNames(const QByteArray &fsName, const QByteArray &packName, int number, QString *err);
+    // Clearing unused space (series map-flex; not a UniFLEX utility's): the names unlink leaves in a directory's slots
+    // whose fdn is 0 are zeroed, as a slot never used is. *entries counts them. Only those bytes are written: no fdn
+    // and not the SIR (its update time stays).
+    bool clearUnlinkedNames(int *entries, QString *err);
 
 private:
     struct Entry { int fdn = 0; QByteArray name; };     // name: 14 bytes as stored

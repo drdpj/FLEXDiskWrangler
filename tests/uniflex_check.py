@@ -15,6 +15,11 @@
 #   uniflex_check.py samples FLEXDW LIST DIR...
 #                                             every sample named in LIST (tests/uniflex_samples.txt) found in the DIRs:
 #                                             compared, and its check's outcome (clean, or the faults it names) as LIST says
+#   uniflex_check.py map IMAGE MAP.json       (MAP.json: `flexdw map --tracks --json` of a raw image) every block's kind,
+#                                             owner and number in the disc map, and the names unlinked, against this
+#                                             reader's own (below, mapped())
+#   uniflex_check.py wipe BEFORE AFTER MAP.json FILL [--keep-deleted]
+#                                             what `flexdw wipe` changed (below, check_wipe())
 #
 # Run with python3 -I (the images are untrusted data).
 import hashlib
@@ -222,6 +227,7 @@ class Disc:
     def free_list(self):
         """The free blocks in the order UniFLEX takes them, or (blocks, why) where the chain breaks."""
         got, seen = [], set()
+        self.links = []                          # the list blocks taken, in order
         lst = self.sir_free
         if self.sir_nfree > 100:
             return got, 'SIR list too long'
@@ -240,6 +246,7 @@ class Disc:
                 return got, 'bad link %d' % link
             seen.add(link)
             got.append(link)
+            self.links.append(link)
             blk = self.block(link)
             lst = [u24(blk, 3 * i) for i in range(100)]
 
@@ -305,6 +312,152 @@ class Disc:
                     e['size'] = 0
             out.append(e)
         return out
+
+
+# ----------------------------------------------------------------------------------------------- the disc map
+
+def free_links(d):
+    """The list blocks of the free list: the SIR's entry 0 and each list block's own entry 0, those free_list takes."""
+    d.free_list()
+    return d.links
+
+
+def mapped(d):
+    """This reader's disc map, by block: (letters, owners, unlinked). letters[b] is B (block 0; the swap space), D (the
+    SIR, the fdn list, a directory's blocks), # (a file's data, indirect and after-size blocks), . or o (on the free
+    list: o when its bytes, a list block's after its first 300, aren't all alike), ! (the volume's other blocks), -
+    (the image's blocks after the volume that aren't swap). owners[b]: the set of paths that may own it (every name of
+    the fdn, every fdn claiming it). unlinked: each readable directory's names whose fdn is 0."""
+    n = d.nblocks
+    letters, owners = ['-'] * n, [set() for _ in range(n)]
+    used = [False] * n
+
+    def put(b, letter, who=None):
+        if 0 <= b < n and not used[b]:
+            used[b] = True
+            letters[b] = letter
+        if 0 <= b < n and who is not None and letters[b] == letter:
+            owners[b].add(who)
+    put(0, 'B')
+    put(1, 'D')
+    for b in range(2, d.first):
+        put(b, 'D')
+    nodes, _, _ = d.tree()
+    names = {1: ['/']}
+    for path, m, prob in nodes:
+        names.setdefault(m, []).append('/' + '/'.join(path))
+    dirs = [([], 1)] + [(p, m) for p, m, prob in nodes if not prob and d.fdn(m).kind() == 'dir']
+    for m in sorted(names):
+        g = d.fdn(m)
+        if g is None or g.mode == 0 or g.kind() in (None, 'block', 'char'):
+            continue
+        r = d.blocks(g)
+        if isinstance(r, str):
+            continue
+        for b in r[0] + r[1] + r[2]:
+            if b:
+                for nm in names[m]:
+                    put(b, 'D' if g.kind() == 'dir' else '#', nm)
+    unlinked = []
+    for path, m in dirs:
+        c = d.content(d.fdn(m))
+        for o in range(0, len(c) - 15, 16):
+            nm = c[o + 2:o + 16].split(b'\0')[0]
+            if u16(c, o) == 0 and nm:
+                unlinked.append('/' + '/'.join(path + [nm.decode('latin-1')]))
+    free, _ = d.free_list()
+    links = set(free_links(d))
+    for b in free:
+        x = d.block(b)[300 if b in links else 0:]
+        put(b, '.' if x.count(x[0:1]) == len(x) else 'o')
+    for b in range(d.swap[0], d.swap[0] + d.swap[1] if d.swap[1] else 0):
+        put(b, 'B')
+    for b in range(d.first, d.last + 1):
+        put(b, '!')
+    return letters, owners, unlinked
+
+
+def check_map(image, mapjson):
+    with open(image, 'rb') as fh:
+        d = Disc(fh.read())
+    r = json.load(open(mapjson))['result']
+    if not r.get('synthetic') or 'tracks' not in r:
+        print('not checked: not a raw image drawn in tracks')
+        return 2
+    use, own, unit = '', [], []
+    for t in r['tracks']:
+        use += t['use']
+        own += t['owner']
+        unit += t['unit']
+    letters, owners, unlinked = mapped(d)
+    owner_paths = [o['path'] for o in r['owners']]
+    problems = []
+    if len(use) < d.nblocks or set(use[d.nblocks:]) - {'?'}:
+        problems.append('%d cells for %d blocks, the ones after %s' % (len(use), d.nblocks, use[d.nblocks:][:8]))
+    for b in range(min(len(use), d.nblocks)):
+        o = owner_paths[own[b]] if own[b] >= 0 else None
+        ok = use[b] == letters[b] and (o in owners[b] if owners[b] else o is None) and (letters[b] == '-' or unit[b] == b)
+        if not ok:
+            problems.append('block %d: %s %s unit %s, this reader %s %s' % (b, use[b], o, unit[b], letters[b], sorted(owners[b]) or None))
+    theirs = sorted(o['path'] for o in r['owners'] if o['deleted'])
+    if theirs != sorted(unlinked):
+        problems.append('unlinked names: %s, this reader %s' % (theirs[:6], sorted(unlinked)[:6]))
+    if problems:
+        print('%d differences:\n  ' % len(problems) + '\n  '.join(problems[:20]))
+        return 1
+    n = {k: letters.count(k) for k in 'BD#.o!-'}
+    print('ok: %d blocks (%s), %d unlinked name%s' % (d.nblocks, ' '.join('%s %d' % (k, v) for k, v in n.items() if v),
+                                                     len(unlinked), '' if len(unlinked) == 1 else 's'))
+    return 0
+
+
+def check_wipe(before, after, mapjson, fill, keep):
+    """What clearing changed: every block the map showed free holds FILL (a list block after its first 300 bytes, which
+    stay); without --keep-deleted each directory slot whose fdn is 0 is all zero, with it the directories are as they
+    were; nothing else changed (the SIR, the fdns, the files, the swap space). The files read the same, the disc's errors
+    are those it had."""
+    with open(before, 'rb') as fh:
+        a = Disc(fh.read())
+    with open(after, 'rb') as fh:
+        b = Disc(fh.read())
+    r = json.load(open(mapjson))['result']
+    use = ''.join(t['use'] for t in r['tracks'])
+    links = set(free_links(a))
+    want = bytearray(a.d)
+    cleared = 0
+    for blk in range(a.nblocks):
+        if use[blk] in '.o':
+            keepn = 300 if blk in links else 0
+            new = a.block(blk)[:keepn] + bytes([fill]) * (BLOCK - keepn)
+            cleared += new != a.block(blk)
+            want[blk * BLOCK:(blk + 1) * BLOCK] = new
+    if not keep:
+        nodes, _, _ = a.tree()
+        for path, m in [([], 1)] + [(p, m) for p, m, prob in nodes if not prob and a.fdn(m).kind() == 'dir']:
+            g = a.fdn(m)
+            data = a.blocks(g)[0]
+            for o in range(0, g.size - 15, 16):
+                blk = data[o // BLOCK]
+                at = blk * BLOCK + o % BLOCK
+                if blk and want[at] == 0 and want[at + 1] == 0:
+                    want[at:at + 16] = bytes(16)
+    problems = []
+    if len(b.d) != len(a.d):
+        problems.append('the image changed size')
+    diff = [i for i in range(min(len(b.d), len(want))) if b.d[i] != want[i]]
+    if diff:
+        problems.append('%d bytes not as they should be, in blocks %s' % (len(diff), sorted(set(i // BLOCK for i in diff))[:10]))
+    la, lb = a.listing(), b.listing()
+    if [(e['path'], e.get('sha')) for e in la] != [(e['path'], e.get('sha')) for e in lb]:
+        problems.append('the files read differently')
+    if bool(a.check()) != bool(b.check()):
+        problems.append('errors before %s, after %s' % (a.check()[:3], b.check()[:3]))
+    if problems:
+        print('%d problems:\n  ' % len(problems) + '\n  '.join(problems))
+        return 1
+    print('ok: %d blocks cleared to %02X, %s, %d names the same' %
+          (cleared, fill, 'the directories as they were' if keep else 'unlinked names zeroed', len(la)))
+    return 0
 
 
 def read(path):
@@ -1403,6 +1556,10 @@ def writes(flexdw, syn, samples=None):
 def main():
     if len(sys.argv) in (4, 5) and sys.argv[1] == 'writes':
         sys.exit(1 if writes(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) == 5 else None) else 0)
+    if len(sys.argv) == 4 and sys.argv[1] == 'map':
+        sys.exit(check_map(sys.argv[2], sys.argv[3]))
+    if len(sys.argv) in (6, 7) and sys.argv[1] == 'wipe':
+        sys.exit(check_wipe(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5], 16), sys.argv[6:] == ['--keep-deleted']))
     if len(sys.argv) == 3 and sys.argv[1] == 'make':
         make(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == 'read':

@@ -358,6 +358,76 @@ and
 .B \-\-letters
 are as for
 .BR put .
+.SS map
+.B flexdw map
+.I image
+.RB [ \-\-runs | \-\-tracks ]
+.PP
+Show what every sector of the disc holds, one line per track (cylinder/side) and one letter per sector, in the order
+of the sector IDs:
+.B B
+system (on a FLEX disc track 0's sectors 1 and 2, where the boot loader goes, and sector 4; on a UniFLEX disc the boot
+block and the swap space),
+.B D
+the directory (FLEX: the System Information Record and the directory's sectors; UniFLEX: the SIR, the fdn list and
+every directory's blocks),
+.B #
+a file,
+.B .\&
+free and blank (every byte the same, apart from the ones the filesystem keeps there),
+.B o
+free but holding old data,
+.B x
+a deleted file's data,
+.B !\&
+in use, but no file holds it (sectors after track 0 that are neither a file's nor free),
+.B \-
+outside the filesystem,
+.B ?\&
+unreadable (or, in a raw image, missing from it).
+A FLEX disc's free sectors are a chain: the first four bytes of each (the link to the next and a record number)
+are the filesystem's, the rest is what is shown.
+A deleted FLEX file keeps its entry, apart from the first character of its name, and FLEX puts its chain on the end
+of the free chain unchanged: while that chain is still whole there, its sectors are shown as its data, named
+.BI ? AME.EXT\fR.
+A UniFLEX disc's free list is kept in free blocks: their first 300 bytes are the list.
+A UniFLEX file removed leaves its name in the directory, but nothing says where its data was: the name is listed
+.RB (with\  \-\-json )
+as a deleted entry with no sectors.
+A raw UniFLEX image has no tracks of its own: it is drawn in its 8-inch disc's tracks, a hard disc in rows of 17
+blocks.
+With
+.B \-\-json
+every sector's owner and number too (a FLEX disc counts its sectors from 0 in the order of the image, a UniFLEX disc
+its blocks).
+A disc of more than 20,000 sectors (a UniFLEX hard disc) is given as runs instead, as
+.B \-\-runs
+asks for on any disc: a line for each stretch of sectors of one kind and owner, with their numbers
+.RB ( \-\-tracks
+asks for the grid of a hard disc).
+.SS wipe
+.B flexdw wipe
+.I image
+.RB [ \-\-fill= \fIBYTE\fR]
+.RB [ \-\-keep\-deleted ]
+.PP
+Clear unused space: fill every free sector with
+.I BYTE
+(hex,
+.B E5
+if not given), apart from the bytes the filesystem keeps there (a FLEX free sector's link and record number, a UniFLEX
+list block's list), and erase what deleted files left in the directory: a deleted FLEX entry after the last file's
+becomes never used (all zero), one before it keeps only its deleted mark, as FLEX stops looking at the first entry
+never used; a name a UniFLEX directory still holds for a removed file is zeroed.
+Only sectors whose bytes change are written; sectors a file uses, the directory and the system sectors never are, nor
+the bytes after a file's end in its last sector.
+FLEX and UniFLEX clear a sector when they take it for a file, so the fill makes no difference to them.
+.B \-\-keep\-deleted
+leaves the directory alone.
+Deleted files can't be recovered afterwards.
+A disc with errors (see
+.BR check )
+is not cleared.
 .SS script
 .B flexdw script
 .I image
@@ -478,6 +548,10 @@ flexdw put DISC.DSK notes.txt /
 
 # see what a delete would do, without doing it
 flexdw \-\-dry\-run rm DISC.DSK OLD.TXT
+
+# what each sector holds, then fill the free space with E5
+flexdw map DISC.DSK
+flexdw wipe DISC.DSK
 
 # a blank 40\-track FLEX disc called WORK
 flexdw new NEW.DSK \-\-format=flex\-40x10 \-\-title=WORK

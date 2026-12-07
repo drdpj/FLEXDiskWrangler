@@ -310,6 +310,26 @@ chain runs past the SIR's last free sector 34/10 into the chain of a 44-sector f
 records 1-44), so it holds 61 sectors where the SIR says 17: a file's chain given back to the free chain (as deleting
 does) without the SIR being written.
 
+## The disc map and clearing unused space (series map-flex)
+
+The map (Tools > Disc map, `flexdw map`) shows each logical sector as FLEX uses it: track 0's sectors 1 and 2 (the
+boot loader) and 4 are system, the SIR (0/3) and the directory chain are the directory, each file's chain is its
+file, the free chain is free, and a sector after track 0 that is none of these is lost (in use, no file's). Every
+free sector begins with the free chain's link and a record number: those four bytes are the filesystem's, so a free
+sector counts as blank when the rest is one byte throughout, and clearing never writes them.
+
+**Deleted files.** Deleting leaves the entry (its first byte `$FF`) and appends the file's chain, unchanged, to the end
+of the free chain. Until FLEX takes those sectors for something else the file is still there: the program shows it as
+`?` and the rest of its name (FLEX overwrote the first letter) where its chain still runs from its first sector to its
+last, in exactly its sector count, through sectors that are all on the free chain. A sector that two deleted entries
+both reach is shown for neither. **Seen**: FL2_0SWT holds two such files, FLEX2_B three.
+
+**Clearing** (Tools > Clear unused space, `flexdw wipe`) fills every free sector after its first four bytes with one
+byte (E5 unless asked otherwise) and erases deleted entries: FLEX's directory search stops at the first never-used
+slot (first byte 0), so a deleted slot **before** the last live entry keeps its `$FF` (the rest zeroed) and one after
+it, like a never-used slot holding anything, becomes all zero. FLEX writes a sector whole when it takes it for a file
+or the directory, so the fill makes no difference to it. A disc with errors is not cleared.
+
 ## Not FLEX
 
 Recognised so that the message says what they are, and not opened: **OS-9** (an RBF identification sector in sector

@@ -1,0 +1,23 @@
+#!/bin/bash
+# a FLEX disc with README.TXT, GAME.CMD and NOTES.TXT, GAME.CMD deleted (FLEX: its chain appended to the free chain,
+# $FF in its entry's first byte, the rest kept), so a live entry comes after the deleted one; a UniFLEX disc with a file
+# put and removed (unlink leaves its name with fdn 0); a damaged FLEX disc
+mkdir -p host                                           # (git keeps no empty folder)
+python3 -c "open('host/README.TXT', 'w').write(''.join('line %d of the readme\r' % i for i in range(60)))"
+python3 -c "open('host/GAME.CMD', 'wb').write(bytes((i * 7 + 3) & 0xFF for i in range(5000)))"
+python3 -c "open('host/NOTES.TXT', 'w').write('notes\r' * 100)"
+touch -d '2000-01-01 00:00:00' host/*
+"$TOOL" new img.dsk --format=flex-40x10 --title=MAPTEST > /dev/null
+"$TOOL" put img.dsk host/README.TXT host/GAME.CMD host/NOTES.TXT / > /dev/null
+"$TOOL" rm img.dsk GAME.CMD > /dev/null
+cp img.dsk img_k.dsk
+cp img.dsk before.dsk
+python3 -I "$TESTS/flex_check.py" make syn > /dev/null
+python3 -I "$TESTS/uniflex_check.py" make syn > /dev/null
+cp syn/uf-basic.dsk img_u.dsk
+"$TOOL" put img_u.dsk host/GAME.CMD / > /dev/null
+"$TOOL" rm img_u.dsk /GAME.CMD > /dev/null
+cp img_u.dsk before_u.dsk
+cp syn/bad-chain.dsk img_bad.dsk
+"$TOOL" map before.dsk --tracks --json > before.json
+"$TOOL" map before_u.dsk --tracks --json > before_u.json

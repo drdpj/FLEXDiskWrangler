@@ -1,0 +1,13 @@
+#!/bin/bash
+# the independent readers: the maps, and what clearing changed
+python3 -I "$TESTS/flex_check.py" map before.dsk before.json | grep -q "1 deleted file$"
+python3 -I "$TESTS/flex_check.py" wipe before.dsk img.dsk before.json E5
+python3 -I "$TESTS/flex_check.py" wipe before.dsk img_k.dsk before.json 00 --keep-deleted
+python3 -I "$TESTS/uniflex_check.py" map before_u.dsk before_u.json | grep -q "1 unlinked name$"
+python3 -I "$TESTS/uniflex_check.py" wipe before_u.dsk img_u.dsk before_u.json E5
+cmp syn/bad-chain.dsk img_bad.dsk
+# the files read back the same
+"$TOOL" get img.dsk README.TXT got > /dev/null
+cmp host/README.TXT <(head -c "$(stat -c %s host/README.TXT)" got/readme.txt)
+"$TOOL" get img_k.dsk NOTES.TXT got > /dev/null
+cmp host/NOTES.TXT <(head -c "$(stat -c %s host/NOTES.TXT)" got/notes.txt)

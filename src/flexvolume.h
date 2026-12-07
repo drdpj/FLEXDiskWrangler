@@ -74,6 +74,10 @@ public:
     bool setVolumeAttrs(const dw::fs::AttrValues &a, QString *err) override;
     dw::fs::Report check() const override { return m_d->check(); }
     bool reload(QString *err) override { return m_d->reload(err); }
+    // The disc map (core v1.7.0): Disk::usage; clearing erases deleted files' entries (Disk::eraseDeleted).
+    bool hasUsage() const override { return true; }
+    bool usage(dw::fs::UsageSink *sink, QString *err) const override;
+    bool eraseDeleted(dw::fs::WipeResult *result, QString *err) override;
 
     static dw::fs::Entry entryOf(const File &f);
 
@@ -109,6 +113,8 @@ public:
     bool attach(const ProbeResult &r, QString *err);
     // A UniFLEX disc: the file as 512-byte blocks; read-only when it has errors or is shorter than its volume.
     bool attach(const UniFlex::ProbeResult &r, QString *err);
+    // The tracks the disc map draws a raw UniFLEX file of `blocks` blocks in (it is opened as one block a track).
+    static dw::device::RawLayout uniflexMapLayout(const UniFlex::Sir &s, qint64 blocks);
     bool writableGeometry() const { return m_exact; }
     bool checkOk() const { return m_checkOk; }                       // the disc's check found no errors when it opened
     static const char *const GeometryText;       // why a disc whose file isn't its geometry's size can't be written

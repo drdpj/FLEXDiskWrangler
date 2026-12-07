@@ -20,7 +20,7 @@
 // run of 512-byte blocks (a dw::device::Linear). QtCore only; no window, no core interface (uniflexvolume.h adapts
 // it). docs/uniflex-format.md has the layout and where each fact comes from (TSC's kernel and formatter sources).
 //
-// Series uniflex-1 reads: nothing here writes to the disc.
+// Series uniflex-1 reads: nothing here writes to the disc (uniflexwrite.h does). usage() reports the disc map.
 #pragma once
 
 #include <QByteArray>
@@ -30,6 +30,8 @@
 
 #include <diskwrangler/device/linear.h>
 #include <diskwrangler/fs/volume.h>
+
+namespace dw { namespace fs { class UsageSink; } }
 
 namespace UniFlex {
 
@@ -160,9 +162,17 @@ public:
     bool readFile(const Node &n, QByteArray *out, QString *err) const;
     // The free list as the kernel would take it: every free block, the list blocks (links) included, in order; false
     // (why) where the chain leaves the volume, loops or holds a block that isn't a list.
-    bool freeList(QVector<qint64> *blocks, QString *why) const;
+    // links: the list blocks among them (the SIR's entry 0, and each list block's), whose first 300 bytes are the list.
+    bool freeList(QVector<qint64> *blocks, QString *why, QVector<qint64> *links = nullptr) const;
 
     dw::fs::Report check() const;
+
+    // The disc map (series map-flex; the core's fs/usage.h), in blocks: block 0 (the boot block) system, the SIR and the
+    // fdn list directory, each fdn reached once (its first path) owning its data and indirect blocks (a directory's as
+    // directory, a file's as file), the free list free (a list block's first 300 bytes kept by a wipe), the swap space
+    // system, and the volume's other blocks lost. A directory's names whose fdn is 0 (left by unlink) are deleted
+    // entries with no blocks: owners only, as nothing says where the file's data was.
+    void usage(dw::fs::UsageSink *sink) const;
 
 private:
     bool readDir(const Fdn &f, QVector<QPair<int, QByteArray>> *entries, QString *why) const;

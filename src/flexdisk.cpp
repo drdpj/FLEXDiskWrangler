@@ -17,6 +17,8 @@
  */
 #include "flexdisk.h"
 
+#include <diskwrangler/fs/usage.h>
+
 #include <QHash>
 #include <QSet>
 
@@ -324,6 +326,124 @@ dw::fs::Report Disk::check() const {
             if (!owner.contains(keyOf(TS(t, s)))) lost++;
     if (lost) r.warnings << QString("%1 sector%2 after track 0 belong%3 to no file and aren't free").arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "s" : "");
     return r;
+}
+
+// ------------------------------------------------------------------------------------------------ the disc map
+
+void Disk::usage(dw::fs::UsageSink *sink) const {
+    using dw::fs::Use;
+    if (!isAttached()) return;
+    const dw::fs::KeepRanges links = {qMakePair(0, 4)};          // the link and the record number stay
+    QSet<uint> marked;
+    auto mark = [&](const TS &ts, Use u, int owner) {
+        if (!inRange(ts)) return;
+        marked.insert(keyOf(ts));
+        sink->mark(m_disc, offsetOf(ts), SectorSize, u, owner, offsetOf(ts) / SectorSize, SectorSize);
+    };
+    auto markFree = [&](const TS &ts, int deleted) {
+        marked.insert(keyOf(ts));
+        sink->markFree(m_disc, offsetOf(ts), SectorSize, links, deleted, offsetOf(ts) / SectorSize, SectorSize);
+    };
+    for (int s : {1, 2, 4}) mark(TS(0, s), Use::System, -1);
+    mark(TS(0, SirSector), Use::Directory, -1);
+    for (const TS &ts : m_dirSectors) mark(ts, Use::Directory, -1);
+    for (const File &f : m_files) {
+        QVector<TS> c;
+        QString why;
+        chain(f, &c, &why);                                       // as far as it goes when it is broken
+        const int owner = sink->owner(dw::fs::Path({f.name}));
+        for (const TS &ts : c) mark(ts, Use::File, owner);
+    }
+
+    // the free chain, as Check follows it: to 0/0, or where it leaves the disc or loops
+    QVector<TS> freeChain;
+    QSet<uint> freeSet;
+    for (TS ts = m_sir.firstFree; !ts.isNull() && inRange(ts) && !freeSet.contains(keyOf(ts));) {
+        freeSet.insert(keyOf(ts));
+        freeChain << ts;
+        QByteArray b;
+        QString e;
+        if (!readSector(ts, &b, &e)) break;
+        ts = tsAt(b, 0);
+    }
+
+    // deleted files whose chain is still whole in the free chain
+    struct Gone { QString name; QVector<TS> chain; };
+    QVector<Gone> gone;
+    QHash<uint, int> claims;
+    for (const TS &ds : m_dirSectors) {
+        QByteArray b;
+        QString e;
+        if (!readSector(ds, &b, &e)) continue;
+        for (int i = 0; i < EntriesPerDirSector; ++i) {
+            const QByteArray en = b.mid(16 + i * EntrySize, EntrySize);
+            if (!(uchar(en[0]) & 0x80)) continue;
+            const TS start = tsAt(en, 13), end = tsAt(en, 15);
+            const int count = u16(en, 17);
+            if (count <= 0 || start.isNull()) continue;
+            QVector<TS> c;
+            QSet<uint> seen;
+            bool whole = false;
+            for (TS ts = start; c.size() < count;) {
+                if (ts.isNull() || !inRange(ts) || !freeSet.contains(keyOf(ts)) || seen.contains(keyOf(ts))) break;
+                seen.insert(keyOf(ts));
+                c << ts;
+                if (ts == end) { whole = c.size() == count; break; }
+                QByteArray sb;
+                if (!readSector(ts, &sb, &e)) break;
+                ts = tsAt(sb, 0);
+            }
+            if (!whole) continue;
+            const QString n = entryName(en);
+            gone.append({"?" + n.mid(1), c});
+            for (const TS &ts : c) claims[keyOf(ts)]++;
+        }
+    }
+    QHash<uint, int> deletedOwner;
+    for (const Gone &g : gone) {
+        bool alone = true;
+        for (const TS &ts : g.chain) alone = alone && claims.value(keyOf(ts)) == 1;
+        if (!alone) continue;                                      // two deleted entries claim a sector: neither shown
+        const int owner = sink->owner(dw::fs::Path({g.name}), g.name + " (deleted)", true);
+        for (const TS &ts : g.chain) deletedOwner.insert(keyOf(ts), owner);
+    }
+    // each sector of the free chain free, or a deleted file's (a sector a file or the directory also holds stays theirs:
+    // Check reports it)
+    for (const TS &ts : freeChain) markFree(ts, deletedOwner.value(keyOf(ts), -1));
+    for (int t = 1; t <= m_sir.lastTrack; ++t)
+        for (int s = 1; s <= m_sir.sectors; ++s)
+            if (!marked.contains(keyOf(TS(t, s)))) mark(TS(t, s), Use::Lost, -1);
+}
+
+bool Disk::eraseDeleted(int *entries, QString *err) {
+    if (!isAttached()) { *err = "no disc"; return false; }
+    QVector<QByteArray> sectors;
+    int lastLive = -1;
+    for (int d = 0; d < m_dirSectors.size(); ++d) {
+        QByteArray b;
+        if (!readSector(m_dirSectors[d], &b, err)) return false;
+        sectors << b;
+        for (int i = 0; i < EntriesPerDirSector; ++i) {
+            const quint8 first = uchar(b[16 + i * EntrySize]);
+            if (first != 0 && !(first & 0x80)) lastLive = d * EntriesPerDirSector + i;
+        }
+    }
+    for (int d = 0; d < sectors.size(); ++d) {
+        QByteArray w = sectors[d];
+        for (int i = 0; i < EntriesPerDirSector; ++i) {
+            const int at = 16 + i * EntrySize;
+            const quint8 first = uchar(w[at]);
+            const bool deleted = first & 0x80;
+            if (first != 0 && !deleted) continue;
+            const bool keepMark = deleted && d * EntriesPerDirSector + i < lastLive;
+            const QByteArray want = keepMark ? QByteArray(1, char(first)) + QByteArray(EntrySize - 1, '\0') : QByteArray(EntrySize, '\0');
+            if (w.mid(at, EntrySize) == want) continue;
+            w.replace(at, EntrySize, want);
+            ++*entries;
+        }
+        if (w != sectors[d] && !writeSector(m_dirSectors[d], w, err)) return false;
+    }
+    return reload(err);
 }
 
 // ------------------------------------------------------------------------------------------------ writing

@@ -1,0 +1,145 @@
+{
+    "changes": [
+    ],
+    "command": "map",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_bad.dsk",
+    "ok": true,
+    "result": {
+        "conflicts": 0,
+        "notes": [
+        ],
+        "owners": [
+            {
+                "deleted": false,
+                "path": "/ONE.TXT",
+                "vol": "flex"
+            },
+            {
+                "deleted": false,
+                "path": "/TWO.BIN",
+                "vol": "flex"
+            }
+        ],
+        "runs": [
+            {
+                "count": 2,
+                "first": 0,
+                "from": "0/0/1",
+                "owner": -1,
+                "to": "0/0/2",
+                "unit": 0,
+                "use": "system",
+                "vol": "flex"
+            },
+            {
+                "count": 1,
+                "first": 2,
+                "from": "0/0/3",
+                "owner": -1,
+                "to": "0/0/3",
+                "unit": 2,
+                "use": "directory",
+                "vol": "flex"
+            },
+            {
+                "count": 1,
+                "first": 3,
+                "from": "0/0/4",
+                "owner": -1,
+                "to": "0/0/4",
+                "unit": 3,
+                "use": "system",
+                "vol": "flex"
+            },
+            {
+                "count": 6,
+                "first": 4,
+                "from": "0/0/5",
+                "owner": -1,
+                "to": "0/0/10",
+                "unit": 4,
+                "use": "directory",
+                "vol": "flex"
+            },
+            {
+                "count": 3,
+                "first": 10,
+                "from": "1/0/1",
+                "owner": 0,
+                "to": "1/0/3",
+                "unit": 10,
+                "use": "file",
+                "vol": "flex"
+            },
+            {
+                "count": 6,
+                "first": 13,
+                "from": "1/0/4",
+                "owner": -1,
+                "to": "1/0/9",
+                "unit": 13,
+                "use": "lost",
+                "vol": "flex"
+            },
+            {
+                "count": 12,
+                "first": 19,
+                "from": "1/0/10",
+                "owner": 1,
+                "to": "3/0/1",
+                "unit": 19,
+                "use": "file",
+                "vol": "flex"
+            },
+            {
+                "count": 319,
+                "first": 31,
+                "from": "3/0/2",
+                "owner": -1,
+                "to": "34/0/10",
+                "unit": 31,
+                "use": "free",
+                "vol": "flex"
+            }
+        ],
+        "sectors": 350,
+        "synthetic": false,
+        "totals": {
+            "directory": {
+                "bytes": 1792,
+                "sectors": 7
+            },
+            "file": {
+                "bytes": 3840,
+                "sectors": 15
+            },
+            "free": {
+                "bytes": 81664,
+                "sectors": 319
+            },
+            "lost": {
+                "bytes": 1536,
+                "sectors": 6
+            },
+            "system": {
+                "bytes": 768,
+                "sectors": 3
+            }
+        },
+        "units": [
+            {
+                "unit": "sector",
+                "vol": "flex"
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}

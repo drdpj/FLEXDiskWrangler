@@ -77,6 +77,15 @@ Record gives opens read-only too.
   image, or Tools > Copy boot loader from), put FLEX.SYS on the disc, and link the loader to it (Tools > Link boot
   loader to file), as FLEX's LINK command does.
 
+* **Disc map** (Tools menu): what every sector of the disc holds - the boot sectors, the System Information Record
+  and directory, each file's sectors, free space (blank, or still holding old data), and the sectors of a deleted file
+  whose chain FLEX has left whole on the end of the free chain, named `?AME.EXT` (FLEX overwrites the first letter of
+  a deleted file's name). Files selected in the window are picked out on the map; click a square to select its file
+  and see that sector's details and bytes beside the map (the arrow keys move on).
+* **Clear unused space** (Tools menu, or the map's button): fills every free sector with one byte (E5 unless you say
+  otherwise), after the four bytes that link the free chain, and erases what deleted files left in the directory, so
+  nothing of them is left on the disc. Files are never touched; the change is made when you save.
+
 ## UniFLEX discs
 A UniFLEX disc opens as a tree of folders. The columns show each file's access (`rwxr-x`: the owner's read, write
 and execute, then everyone else's, and `s` when it runs with its owner's user id), owner, links, size, the time it was
@@ -95,6 +104,12 @@ byte for byte. A file brought in gets the time of the change, as UniFLEX's `copy
 owner it brings from another UniFLEX disc. Folders can be renamed and moved (UniFLEX's own tools do neither; the
 program does it with the kernel's own steps, its `..` rewritten, so the disc stays as UniFLEX expects). A disc with errors (several of the surviving images were copied from running systems and are inconsistent)
 opens read-only, with the faults named.
+
+The **Disc map** and **Clear unused space** work on a UniFLEX disc too: the boot block, the SIR, the fdns and the
+directories, each file's blocks (its indirect blocks with them), the free list (each list block's first 300 bytes are
+the list, and are kept when clearing) and the swap space. A raw image is drawn in its 8-inch disc's tracks, a hard
+disc as a strip of runs. UniFLEX keeps nothing of where a removed file's data was, so the map can't show it; clearing
+erases the names removed files have left in their directories.
 
 What a UniFLEX disc holds was read from TSC's own sources ([docs/uniflex-format.md](docs/uniflex-format.md)), kept
 with the disc images by the **FLEX UniFLEX User Group** and **The Missing 6809 UniFLEX Archive**, whose work made this
@@ -167,6 +182,8 @@ then `GAME.CMD`), never `disc.dsk:GAME.CMD`.
     flexdw ls UNIFLEX.DSK -R                  # a UniFLEX disc's whole tree
     flexdw mkdir UNIFLEX.DSK /work            # a UniFLEX directory
     flexdw new NEW.DSK --format=uniflex-ds-dd --title=pack  # a new UniFLEX disc
+    flexdw map DISC.DSK                       # what each sector holds, a line per track
+    flexdw wipe DISC.DSK                      # clear unused space (--fill=00, --keep-deleted)
 
 Add `--json` for output a program can read. `flexdw COMMAND --help` lists a command's options; the manual page
 (`man flexdw`, from the `.deb`; [man/flexdw.1](man/flexdw.1) here) describes every command and option. The commands

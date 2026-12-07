@@ -340,4 +340,14 @@ QVector<dw::fs::Candidate> UniFlexProbe::probe(const dw::fs::ProbeContext &ctx) 
     return {c};
 }
 
+bool UniFlexVolume::usage(dw::fs::UsageSink *sink, QString *) const {
+    m_fs->usage(sink);
+    return true;
+}
+
+bool UniFlexVolume::eraseDeleted(dw::fs::WipeResult *result, QString *err) {
+    Writer w(m_fs, nowSeconds());
+    return w.clearUnlinkedNames(&result->entries, err);
+}
+
 } // namespace UniFlex

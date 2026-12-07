@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <functional>
 
+#include <QSet>
+
 namespace UniFlex {
 
 // SIR offsets (structures/sir)
@@ -420,6 +422,34 @@ static bool dirOf(const Writer *w, bool found, int fdn, const Fdn &f, int *out, 
     if (!f.isDir()) { *err = "not a directory"; return false; }
     *out = fdn;
     return true;
+}
+
+bool Writer::clearUnlinkedNames(int *entries, QString *err) {
+    const QVector<Node> &nodes = m_fs->nodes();
+    QSet<int> done;
+    for (const Node &n : nodes) {
+        const Fdn *f = m_fs->fdnOf(n);
+        if (!n.problem.isEmpty() || !f || !f->isDir() || done.contains(n.fdn)) continue;
+        done.insert(n.fdn);
+        QVector<qint64> blocks;
+        QString why;
+        if (!m_fs->blocksOf(*f, &blocks, nullptr, nullptr, &why)) continue;
+        for (int k = 0; k < blocks.size(); ++k) {
+            if (!blocks[k]) continue;
+            QByteArray blk;
+            if (!rd(blocks[k], &blk, err)) return false;
+            QByteArray w = blk;
+            for (int o = 0; o + DirEntrySize <= BlockSize && qint64(k) * BlockSize + o + DirEntrySize <= f->size; o += DirEntrySize) {
+                if (quint8(w[o]) || quint8(w[o + 1])) continue;
+                const QByteArray zero(DirEntrySize, '\0');
+                if (w.mid(o, DirEntrySize) == zero) continue;
+                w.replace(o, DirEntrySize, zero);
+                ++*entries;
+            }
+            if (w != blk && !wr(blocks[k], 0, w, err)) return false;
+        }
+    }
+    return m_fs->reload(err);
 }
 
 bool Writer::finish(bool ok, QString *err) {

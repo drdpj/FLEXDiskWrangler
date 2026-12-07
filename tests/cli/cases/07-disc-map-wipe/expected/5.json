@@ -1,0 +1,31 @@
+{
+    "changes": [
+        {
+            "from": null,
+            "note": "381 sector(s) filled with E5, 1 deleted entry erased",
+            "op": "wipe",
+            "path": "",
+            "vol": ""
+        }
+    ],
+    "command": "wipe",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img.dsk",
+    "ok": true,
+    "result": {
+        "bytes": 95993,
+        "entries": 1,
+        "fill": "E5",
+        "sectors": 381,
+        "skipped": [
+        ]
+    },
+    "saved": true,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}

@@ -2,11 +2,13 @@
 # FLEX Disk Wrangler - Copyright (C) 2026 Daniel Jameson - GPL v3 or later
 # run_all.sh <build dir> [<the sample FLEX discs' folder> [<the UniFLEX sample discs' folder>]]
 # Builds the program, flexdw and every test (the core's too), makes the synthetic discs (flex_check.py make and
-# uniflex_check.py make), and runs: the core's tests, voltest, the GUI test, flexdw's golden cases, the independent
+# uniflex_check.py make), and runs: the core's tests, voltest, the GUI test, the screenshots (<build dir>/shots),
+# flexdw's golden cases, the independent
 # FLEX and UniFLEX readers against flexdw on every synthetic disc and (given the folders) every sample disc, flexdw's
 # changes against the independent model of how FLEX writes (flex_check.py writes), its UniFLEX changes and new discs
 # against the independent model of how UniFLEX writes (uniflex_check.py writes), the discs in ImageDisk and extended
-# DSK files (containers_check.py), and the check that flexdw links no Qt GUI library.
+# DSK files (containers_check.py), the disc map and clearing unused space on every disc against the independent
+# readers (map_real.sh), and the check that flexdw links no Qt GUI library.
 # Ends "ALL PASSED" or "SOME TESTS FAILED"; exit status 0 only if everything passed.
 src=$(cd "$(dirname "$0")/.." && pwd)
 b=${1:?usage: run_all.sh <build dir> [<sample FLEX discs> [<sample UniFLEX discs>]]}; real=$2; ufreal=$3
@@ -20,7 +22,7 @@ build() { mkdir -p "$b/$1" && (cd "$b/$1" && qmake "$2" >/dev/null && make -j"$j
 step "build ($(qmake -query QT_VERSION 2>/dev/null | sed 's/^/Qt /'))"
 build app "$src/flexdiskwrangler.pro"
 build flexdw "$src/flexdw.pro"
-for t in voltest guitest; do build $t "$src/tests/$t.pro"; done
+for t in voltest guitest screenshot; do build $t "$src/tests/$t.pro"; done
 for t in settingstest xfertest uitest devicetest importtest clitest volumetest moduletest; do build $t "$src/core/tests/$t.pro"; done
 export QT_QPA_PLATFORM=offscreen
 W=$(mktemp -d); chmod 755 "$W"
@@ -43,6 +45,13 @@ tail -1 "$W/voltest.log" | grep -q "ALL OK" && echo "voltest: $(grep -c '  ok:' 
 step "guitest: the window"
 timeout 300 "$b/guitest/guitest" "$W/syn" > "$W/guitest.log" 2>&1
 tail -1 "$W/guitest.log" | grep -q "ALL OK" && echo "guitest: $(grep -c '  ok:' "$W/guitest.log") checks passed" || { grep -v "  ok:" "$W/guitest.log"; fail=1; }
+
+step "screenshot: the window, its dialogs and the disc map (PNGs in $b/shots, to compare with another build's)"
+mkdir -p "$W/shotsrc"; rm -rf "$b/shots"; mkdir -p "$b/shots"
+cp "$W/syn/basic.dsk" "$W/syn/uf-basic.dsk" "$W/shotsrc/"; cp "$W/syn/basic.dsk" "$W/shotsrc/deleted.dsk"
+"$b/flexdw/flexdw" rm "$W/shotsrc/deleted.dsk" README.TXT > /dev/null        # a deleted file on the map
+timeout 120 "$b/screenshot/screenshot" "$b/shots" "$W/shotsrc/basic.dsk" "$W/shotsrc/deleted.dsk" "$W/shotsrc/uf-basic.dsk" > "$W/shots.log" 2>&1 \
+  && echo "screenshot: $(ls "$b/shots" | wc -l) PNGs" || { echo "FAIL screenshot"; grep FAIL "$W/shots.log"; fail=1; }
 
 step "flexdw: golden cases, and no Qt GUI libraries"
 timeout 600 "$src/tests/cli/run_cli.sh" "$b/flexdw/flexdw" "$W/cli" > "$W/cli.log" 2>&1
@@ -93,6 +102,10 @@ grep -v "give the raw disc's result\|so no changes" "$W/ct-writes.log"
 echo "$(grep -c "give the raw disc's result" "$W/ct-writes.log") containers changed as their raw discs ($(grep -c 'so no changes' "$W/ct-writes.log") of discs with errors or read-only left alone)"
 timeout 900 python3 -I "$src/tests/containers_check.py" news "$b/flexdw/flexdw" "$W/ct-new" > "$W/ct-new.log" 2>&1 || fail=1
 grep -v ': new in ImageDisk' "$W/ct-new.log"; echo "$(grep -c ': new in ImageDisk' "$W/ct-new.log") presets made in ImageDisk and DSK files as their raw images"
+
+step "the disc map and Clear unused space (map_real.sh): every disc's map against the independent readers (flex_check.py and uniflex_check.py map), clearing against their check of what it may change${real:+, the sample discs}${ufreal:+, the UniFLEX samples}"
+timeout 2400 bash "$src/tests/map_real.sh" "$b/flexdw/flexdw" "$W/map" "$W/syn"/*.dsk ${real:+"$W/real"/*} ${ufreal:+"$W/ufreal"/*.dsk} > "$W/map.log" 2>&1 || fail=1
+grep -E "^FAIL|^FL2_0SWT|^FLEX2_B|^wd0|^map_real" "$W/map.log"
 
 rm -rf "$W"
 echo; [ $fail -eq 0 ] && echo "ALL PASSED" || echo "SOME TESTS FAILED"

@@ -1,0 +1,24 @@
+# what each sector holds: track 0's system sectors, the SIR and directory, README.TXT and NOTES.TXT, the deleted
+# GAME.CMD ("?AME.CMD": its first character lost) at the end of the free chain, free
+$TOOL map img.dsk --json
+# as runs of one kind and owner, with the logical sectors
+$TOOL map img.dsk --runs --json
+# what clearing would do; nothing written
+$TOOL wipe img.dsk --dry-run --json
+# a fill byte that isn't one
+$TOOL wipe img.dsk --fill=1FF --json
+# cleared: free sectors E5 after their link and record number; GAME.CMD's entry keeps only its $FF (NOTES.TXT follows it)
+$TOOL wipe img.dsk --json
+$TOOL map img.dsk --runs --json
+# a second time: nothing to change
+$TOOL wipe img.dsk --json
+# only free space, another byte: the deleted entry stays, and its file with it
+$TOOL wipe img_k.dsk --fill=00 --keep-deleted --json
+$TOOL map img_k.dsk --runs --json
+# UniFLEX: fdns, files, directories, the free list (its list blocks keep their first 300 bytes); /GAME.CMD unlinked
+$TOOL map img_u.dsk --runs --json
+$TOOL wipe img_u.dsk --json
+$TOOL map img_u.dsk --runs --json
+# a disc with errors is read-only: its map, and no clearing
+$TOOL map img_bad.dsk --runs --json
+$TOOL wipe img_bad.dsk --json
