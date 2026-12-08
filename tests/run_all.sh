@@ -107,7 +107,7 @@ step "the disc map and Clear unused space (map_real.sh): every disc's map agains
 timeout 2400 bash "$src/tests/map_real.sh" "$b/flexdw/flexdw" "$W/map" "$W/syn"/*.dsk ${real:+"$W/real"/*} ${ufreal:+"$W/ufreal"/*.dsk} > "$W/map.log" 2>&1 || fail=1
 grep -E "^FAIL|^FL2_0SWT|^FLEX2_B|^wd0|^map_real" "$W/map.log"
 
-step "undelete (undelete_real.sh): every disc's deleted files against the independent reader (flex_check.py deleted), each restorable one undeleted and checked against its model (flex_check.py undelete)${real:+, the sample discs' real deleted files}${ufreal:+, the UniFLEX samples (nothing offered)}"
+step "undelete (undelete_real.sh): every disc's deleted files against the independent reader (flex_check.py deleted), each restorable one undeleted and checked against its model (flex_check.py undelete)${real:+, the real deleted files on the sample discs}${ufreal:+, the UniFLEX samples (nothing offered)}"
 timeout 2400 bash "$src/tests/undelete_real.sh" "$b/flexdw/flexdw" "$W/undel" "$W/syn"/*.dsk ${real:+"$W/real"/*} ${ufreal:+"$W/ufreal"/*.dsk} > "$W/undel.log" 2>&1 || fail=1
 grep -E "^FAIL|^FL2_0SWT|^FLEX2_B|^ED_ASM|^undelete_real" "$W/undel.log"
 
