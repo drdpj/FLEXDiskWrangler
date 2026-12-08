@@ -140,19 +140,21 @@ static bool deletedShots(MainWindow &w, const QString &base, const QString &outd
         }
         return all;
     };
-    QTreeWidgetItem *file = nullptr;              // the first file with something in it
-    for (QTreeWidgetItem *it : rows()) {
-        const dw::ui::PaneRow r = dw::ui::VolumePane::rowOf(it);
-        const dw::fs::Volume *v = r.isFile() && !file ? w.document()->disc().volume(r.mount) : nullptr;
-        QVector<dw::fs::Entry> l;
-        QString e;
-        if (v && v->list(r.path.parent(), &l, &e))
-            for (const dw::fs::Entry &x : l) if (x.name == r.path.name() && x.size > 0) file = it;
-    }
-    if (!file) { printf("FAIL: no file to delete\n"); return false; }
-    const dw::ui::PaneRow r = dw::ui::VolumePane::rowOf(file);
+    // the first file with something in it that can be deleted (a protected one is refused: the next)
+    dw::ui::PaneRow r;
     QString err;
-    if (!w.deleteFiles({dw::ui::DiscWindow::Item(r.mount, r.path)}, &err)) { printf("FAIL: delete: %s\n", qPrintable(err)); return false; }
+    QVector<dw::ui::PaneRow> files;               // read before any delete: a delete makes the rows again
+    for (QTreeWidgetItem *it : rows()) if (dw::ui::VolumePane::rowOf(it).isFile()) files << dw::ui::VolumePane::rowOf(it);
+    for (const dw::ui::PaneRow &f : files) {
+        if (r.valid()) break;
+        const dw::fs::Volume *v = w.document()->disc().volume(f.mount);
+        QVector<dw::fs::Entry> l;
+        bool data = false;
+        if (v && v->list(f.path.parent(), &l, &err))
+            for (const dw::fs::Entry &x : l) data = data || (x.name == f.path.name() && x.size > 0);
+        if (data && w.deleteFiles({dw::ui::DiscWindow::Item(f.mount, f.path)}, &err)) r = f;
+    }
+    if (!r.valid()) { printf("FAIL: no file could be deleted\n"); return false; }
     w.action(Act::ShowDeleted)->trigger();
     pump();
     QTreeWidgetItem *del = nullptr;              // the file just deleted (its name less what the filesystem lost)
