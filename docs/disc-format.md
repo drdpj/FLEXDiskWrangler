@@ -330,6 +330,40 @@ slot (first byte 0), so a deleted slot **before** the last live entry keeps its 
 it, like a never-used slot holding anything, becomes all zero. FLEX writes a sector whole when it takes it for a file
 or the directory, so the fill makes no difference to it. A disc with errors is not cleared.
 
+## Undelete (series undelete)
+
+What FLEX does when it deletes a file, and when it next writes one, settles what can be put back (the facts are those
+of **Deleted files** above and of "How FLEX writes"; checked again in FLEX 2.0 under SIMH and FLEX 9.1 under flexemu):
+
+- `DELETE` writes `$FF` over the entry's first byte, leaves the other 23 bytes (the rest of the name, the first and
+  last sector, the sector count, the random flag, the date), and appends the file's chain to the end of the free
+  chain: the old last free sector's link is set to the file's first sector, the SIR's last free sector becomes the
+  file's last, and its free count goes up by the file's sector count. The file's own sectors are not written; its
+  last sector's link stays 0/0.
+- A new file takes the **first** deleted or never-used directory slot and its sectors from the **head** of the free
+  chain. So a deleted file's sectors are taken only once every free sector ahead of them is used, and its entry is
+  taken only by a file written while it is the first free slot.
+
+A deleted file can be undeleted when its entry still names a first and last sector, and its chain still runs from the
+first to the last in exactly its sector count, through sectors that are all on the free chain, none of them reached
+from another deleted entry. The program then does what deleting did, backwards:
+
+- the file's sectors are cut out of the free chain: the free sector before its first (or the SIR's first free sector,
+  if it was the head) is linked to the sector after its last; if its last was the SIR's last free sector, that becomes
+  the one before (and both are 0/0 when the free chain is left empty); the free count goes down by its sectors;
+- its last sector's link is set to 0/0 (FLEX's end of a file);
+- the entry's first byte is given back: the name's first character is lost, so the program asks for it (or, in
+  `flexdw undelete`, for the whole name with `--as`). The other bytes are left, so a random-access file is one again,
+  its sector map as it was.
+
+A file any of whose sectors has been taken (part of another file or the directory, no longer free, or reached from a
+second deleted entry) is refused, naming the sector; nothing is half-restored. An entry that names no sectors (FLEX
+marks a file it has written nothing to deleted when it closes it) has nothing to restore. The change is staged like
+any other: Revert undoes it and Save writes it. **Seen**: FL2_0SWT's two (MESSAGE.TXT, a letter, and OBLIST.TXT's
+source) and FLEX2_B's three (FRANK.TXT and its backup FRANK.BAK, and XBASICNG.HLP) all come back whole.
+
+**UniFLEX** has no undelete: see [uniflex-format.md](uniflex-format.md) (`unlink` leaves only the name).
+
 ## Not FLEX
 
 Recognised so that the message says what they are, and not opened: **OS-9** (an RBF identification sector in sector

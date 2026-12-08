@@ -16,6 +16,12 @@
 #                                        owner and number in the disc map against this reader's own (below, mapped())
 #   flex_check.py wipe BEFORE AFTER MAP.json FILL [--keep-deleted]
 #                                        what `flexdw wipe` changed (below, wiped())
+#   flex_check.py deleted IMAGE          (series undelete) this reader's deleted entries, "?AME.EXT yes|no" in directory
+#                                        order: yes where the map would show it (below, deleted_files())
+#   flex_check.py undelete BEFORE AFTER NAME NEWNAME
+#                                        what `flexdw undelete` did to NAME ("?AME.EXT", the first such entry), against
+#                                        this file's own model (below, undeleted()): AFTER byte for byte, a disc with no
+#                                        errors, the restored file reading as the deleted chain did
 #
 # Run with python3 -I (the images are untrusted data).
 import hashlib
@@ -253,6 +259,108 @@ def mapped(d):
     for s_ in range(1, d.t0 + 1):
         claim((0, s_), '-')
     return cells, labels
+
+
+# ----------------------------------------------------------------------------------------------- undelete
+
+def deleted_files(d):
+    """[(name "?AME.EXT", directory sector, entry index, chain or None)] in directory order: the chain where it runs from
+    the entry's start through free-chain sectors to its end in exactly its count and no other such chain shares a
+    sector (as mapped() takes them), else None."""
+    dsecs, _ = d.walk((0, 5))
+    fset = set(d.walk(d.first_free)[0])
+    found, claims = [], {}
+    for ds in dsecs:
+        b = d.sector(ds)
+        for i in range(10):
+            e = b[16 + i * 24:40 + i * 24]
+            if not e[0] & 0x80:
+                continue
+            count, start, end = struct.unpack('>H', e[17:19])[0], (e[13], e[14]), (e[15], e[16])
+            chain, ts, whole = [], start, False
+            while count and len(chain) < count and ts in fset and ts not in chain:
+                chain.append(ts)
+                if ts == end:
+                    whole = len(chain) == count
+                    break
+                ts = tuple(d.sector(ts)[0:2])
+            name = e[1:8].split(b'\0')[0].decode('latin-1')
+            ext = e[8:11].split(b'\0')[0].decode('latin-1')
+            found.append(('?' + name + ('.' + ext if ext else ''), ds, i, chain if whole else None))
+            if whole:
+                for ts in chain:
+                    claims[ts] = claims.get(ts, 0) + 1
+    return [(n, ds, i, c if c and all(claims[ts] == 1 for ts in c) else None) for n, ds, i, c in found]
+
+
+def list_deleted(image):
+    for n, _, _, c in deleted_files(Disc(open(image, 'rb').read())):
+        print(n, 'yes' if c else 'no')
+    return 0
+
+
+def undeleted(before, name, newname):
+    """The image as restoring NAME as NEWNAME leaves it: the chain cut out of the free chain (the sector before it, or
+    the SIR's first free, linked to what its last sector linked to; the last free the sector before it if it was the
+    last; the count less its sectors; first and last free 0/0 when nothing is left), its last sector linked to 0/0, the
+    entry's 11 name bytes the new name (NUL-padded), the rest of the entry kept."""
+    d = Disc(before)
+    hit = [x for x in deleted_files(d) if x[0] == name]
+    if not hit or not hit[0][3]:
+        return None
+    _, ds, i, chain = hit[0]
+    out = bytearray(before)
+
+    def put(ts, off, b):
+        o = sector_offset(ts, d.spt, d.t0) + off
+        out[o:o + len(b)] = b
+    free = d.walk(d.first_free)[0]
+    at = free.index(chain[0])
+    prev = free[at - 1] if at else (0, 0)
+    after = tuple(d.sector(chain[-1])[0:2])
+    first, last = d.first_free, d.last_free
+    if prev == (0, 0):
+        first = after
+    else:
+        put(prev, 0, bytes(after))
+    if last == chain[-1]:
+        last = prev
+    if first == (0, 0):
+        last = (0, 0)
+    put((0, 3), 0x1D, bytes(first) + bytes(last) + struct.pack('>H', d.free_count - len(chain)))
+    put(chain[-1], 0, b'\0\0')
+    base, _, ext = newname.partition('.')
+    put(ds, 16 + i * 24, base.encode('latin-1').ljust(8, b'\0') + ext.encode('latin-1').ljust(3, b'\0'))
+    return bytes(out), chain
+
+
+def check_undelete(before, after, name, newname):
+    b, a = open(before, 'rb').read(), open(after, 'rb').read()
+    want = undeleted(b, name, newname)
+    if want is None:
+        print('%s: this reader finds no restorable deleted file of that name' % name)
+        return 1
+    model, chain = want
+    bad = []
+    if a != model:
+        diff = [k // SEC for k in range(min(len(a), len(model))) if a[k] != model[k]]
+        bad.append('the image differs from the model in %d bytes (sectors %s)' % (len(diff), sorted(set(diff))[:8]))
+    da = Disc(a)
+    bad += ['after: ' + e for e in da.errors()]
+    f = [x for x in da.directory()[2] if x['name'] == newname]
+    db = Disc(b)
+    old = b''.join(db.sector(ts)[4:] for ts in chain)
+    if not f:
+        bad.append(newname + ' is not in the directory')
+    else:
+        skip = 2 if f[0]['random'] else 0
+        if da.file_data(f[0]) != old[skip * 252:]:
+            bad.append(newname + ' does not read as the deleted chain did')
+    if bad:
+        print('\n'.join(bad))
+        return 1
+    print('ok undelete: %s restored as %s (%d sector%s), as the model has it' % (name, newname, len(chain), '' if len(chain) == 1 else 's'))
+    return 0
 
 
 def check_map(image, mapjson):
@@ -1048,6 +1156,10 @@ def main():
         print(json.dumps(read(sys.argv[2]), indent=1))
     elif len(sys.argv) >= 4 and sys.argv[1] == 'compare':
         sys.exit(1 if compare(sys.argv[2], sys.argv[3:]) else 0)
+    elif len(sys.argv) == 3 and sys.argv[1] == 'deleted':
+        sys.exit(list_deleted(sys.argv[2]))
+    elif len(sys.argv) == 6 and sys.argv[1] == 'undelete':
+        sys.exit(check_undelete(*sys.argv[2:6]))
     elif len(sys.argv) == 4 and sys.argv[1] == 'map':
         sys.exit(check_map(sys.argv[2], sys.argv[3]))
     elif len(sys.argv) in (6, 7) and sys.argv[1] == 'wipe':

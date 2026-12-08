@@ -85,6 +85,11 @@ Record gives opens read-only too.
 * **Clear unused space** (Tools menu, or the map's button): fills every free sector with one byte (E5 unless you say
   otherwise), after the four bytes that link the free chain, and erases what deleted files left in the directory, so
   nothing of them is left on the disc. Files are never touched; the change is made when you save.
+* **Show deleted files** (View menu) lists the deleted files greyed among the others, and **Undelete** (Edit menu,
+  the context menu, or the map's button on a deleted file's sector) puts one back while its chain is still whole on
+  the free chain: FLEX lost the name's first letter, so you give it. A file any of whose sectors FLEX has used again
+  is refused, naming the sector; nothing is half-restored. Like every change, it is made when you save, and Revert
+  undoes it.
 
 ## UniFLEX discs
 A UniFLEX disc opens as a tree of folders. The columns show each file's access (`rwxr-x`: the owner's read, write
@@ -108,8 +113,9 @@ opens read-only, with the faults named.
 The **Disc map** and **Clear unused space** work on a UniFLEX disc too: the boot block, the SIR, the fdns and the
 directories, each file's blocks (its indirect blocks with them), the free list (each list block's first 300 bytes are
 the list, and are kept when clearing) and the swap space. A raw image is drawn in its 8-inch disc's tracks, a hard
-disc as a strip of runs. UniFLEX keeps nothing of where a removed file's data was, so the map can't show it; clearing
-erases the names removed files have left in their directories.
+disc as a strip of runs. UniFLEX keeps nothing of where a removed file's data was, so the map can't show it and there
+is no undelete (Show deleted files lists the names); clearing erases the names removed files have left in their
+directories.
 
 What a UniFLEX disc holds was read from TSC's own sources ([docs/uniflex-format.md](docs/uniflex-format.md)), kept
 with the disc images by the **FLEX UniFLEX User Group** and **The Missing 6809 UniFLEX Archive**, whose work made this
@@ -184,6 +190,8 @@ then `GAME.CMD`), never `disc.dsk:GAME.CMD`.
     flexdw new NEW.DSK --format=uniflex-ds-dd --title=pack  # a new UniFLEX disc
     flexdw map DISC.DSK                       # what each sector holds, a line per track
     flexdw wipe DISC.DSK                      # clear unused space (--fill=00, --keep-deleted)
+    flexdw ls DISC.DSK --deleted              # the deleted files, and whether each can come back
+    flexdw undelete DISC.DSK ?OTES.TXT --as=NOTES.TXT       # put one back, its first letter given
 
 Add `--json` for output a program can read. `flexdw COMMAND --help` lists a command's options; the manual page
 (`man flexdw`, from the `.deb`; [man/flexdw.1](man/flexdw.1) here) describes every command and option. The commands

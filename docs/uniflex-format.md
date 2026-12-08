@@ -154,7 +154,8 @@ directory's blocks as the directory, each file's data and indirect blocks, the f
 300 bytes are the list: clearing keeps them, and a list block counts as blank when the rest is one byte), and blocks
 that are nothing's as lost. `unlink` zeroes a directory entry's fdn and leaves its name, and `frfdn` leaves nothing of
 where the file's blocks were, so a removed file's data can't be found: its name is listed as deleted, with no blocks,
-and clearing zeroes the entry. `aldb` clears each block it takes (`clrbfr`), so the fill makes no difference to
+and clearing zeroes the entry. For the same reason there is **no undelete** (series undelete): Show deleted files and
+`flexdw ls --deleted` list the names, none of them restorable, and Undelete says why. `aldb` clears each block it takes (`clrbfr`), so the fill makes no difference to
 UniFLEX. A raw image is drawn in the 8" tracks its SIR describes (8 blocks a side single density, 16 double; both
 sides when `ssidf`), a hard disc (or a size that isn't whole cylinders) in rows of 17 blocks, a track of an ST-506
 drive. A zero entry ends the free list (`aldb` finds the disc full there), so an entry 0 behind one is never taken as a list block: **seen** on INITIALIZERII, whose entry 0 (block 1032) is not one.

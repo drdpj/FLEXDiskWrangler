@@ -1,0 +1,19 @@
+# the deleted files: their first letters lost ("?"), both can be undeleted
+$TOOL ls img.dsk --deleted --json
+# no --as: the lost letter must be given; a name with the ? left; a name a file has; --user (FLEX has none)
+$TOOL undelete img.dsk ?AME.CMD --json
+$TOOL undelete img.dsk ?AME.CMD --as=?AME.CMD --json
+$TOOL undelete img.dsk ?AME.CMD --as=NOTES.TXT --json
+$TOOL undelete img.dsk ?AME.CMD --as=GAME.CMD --user=1 --json
+# restored: GAME.CMD, then README.TXT
+$TOOL undelete img.dsk ?AME.CMD --as=GAME.CMD --json
+$TOOL undelete img.dsk ?EADME.TXT --as=README.TXT --json
+$TOOL ls img.dsk --deleted --json
+$TOOL ls img.dsk --json
+$TOOL check img.dsk --json
+# GAME.CMD's first sector taken by TAKER.DAT: listed as not restorable, refused, the image unchanged
+$TOOL ls img_r.dsk --deleted --json
+$TOOL undelete img_r.dsk ?AME.CMD --as=GAME.CMD --json
+# UniFLEX: the removed file's name listed; no undelete
+$TOOL ls img_u.dsk --deleted --json
+$TOOL undelete img_u.dsk /GAME.CMD --as=GAME.CMD --json

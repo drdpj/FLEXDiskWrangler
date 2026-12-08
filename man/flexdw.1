@@ -127,6 +127,7 @@ counts warnings as failures too.
 .RI [ path ]
 .RB [ \-R ]
 .RB [ \-d ]
+.RB [ \-\-deleted ]
 .PP
 List a directory: name, type
 .RB ( D
@@ -144,6 +145,29 @@ FLEX keeps only whole sectors, so the true length isn't known.
 lists every directory below the path;
 .BR \-d ", " \-\-directory
 shows the path itself.
+.B \-\-deleted
+lists the deleted files instead: on a FLEX disc each as
+.B ?AME.EXT
+(FLEX overwrote the first letter of its name), with whether it can be undeleted and, if not, why; on a UniFLEX disc the
+names removed files left, none of which can be.
+.SS undelete
+.B flexdw undelete
+.I image path
+.BI \-\-as= name
+.PP
+Put back the deleted FLEX file that
+.B ls \-\-deleted
+lists as
+.I path
+(such as
+.BR ?AME.CMD ).
+FLEX lost the first letter of its name, so the whole name must be given with
+.BR \-\-as .
+It can be undeleted while its chain is still whole on the free chain: its sectors are cut out of the free chain and
+its entry given its name again, a random-access file with its sector map as it was. A file any of whose sectors FLEX
+has used again is refused, naming the sector, and nothing is changed. A UniFLEX disc has no undelete:
+.B unlink
+leaves nothing of where a removed file's data was.
 .SS get
 .B flexdw get
 .I image path... hostdir
@@ -548,6 +572,10 @@ flexdw put DISC.DSK notes.txt /
 
 # see what a delete would do, without doing it
 flexdw \-\-dry\-run rm DISC.DSK OLD.TXT
+
+# the deleted files, then one put back with its first letter
+flexdw ls DISC.DSK \-\-deleted
+flexdw undelete DISC.DSK ?OTES.TXT \-\-as=NOTES.TXT
 
 # what each sector holds, then fill the free space with E5
 flexdw map DISC.DSK

@@ -230,6 +230,40 @@ bool FlexVolume::usage(dw::fs::UsageSink *sink, QString *) const {
 
 bool FlexVolume::eraseDeleted(dw::fs::WipeResult *result, QString *err) { return m_d->eraseDeleted(&result->entries, err); }
 
+QVector<dw::fs::Deleted> FlexVolume::deleted() const {
+    QVector<dw::fs::Deleted> out;
+    QHash<QString, int> seen;
+    for (const Disk::DeletedFile &f : m_d->deletedFiles()) {
+        dw::fs::Deleted d;
+        d.name = f.name;
+        const int n = ++seen[f.name];
+        d.text = n == 1 ? f.name : QString("%1 (%2)").arg(f.name).arg(n);
+        d.owner = Path({f.name});
+        d.key = QString("%1/%2:%3:%4").arg(f.dirSector.t).arg(f.dirSector.s).arg(f.index).arg(QString::fromLatin1(f.entry.toHex()));
+        const int count = int(quint8(f.entry[17])) << 8 | quint8(f.entry[18]);
+        d.size = qint64(qMax(0, count - (f.entry[19] ? 2 : 0))) * DataBytes;      // a random file's two map sectors left out
+        d.sizeExact = false;
+        d.units = f.chain.size();
+        d.modified = QDateTime(flexDate(quint8(f.entry[21]), quint8(f.entry[22]), quint8(f.entry[23])), QTime(0, 0));
+        d.restorable = f.why.isEmpty();
+        d.why = f.why;
+        d.askName = true;
+        out << d;
+    }
+    return out;
+}
+
+bool FlexVolume::undelete(const dw::fs::Deleted &d, const QString &name, const dw::fs::AttrValues &, QString *err, Path *where) {
+    const QStringList k = d.key.split(':');
+    const QStringList ts = k.value(0).split('/');
+    if (k.size() != 3 || ts.size() != 2) { *err = "not a deleted file of this disc"; return false; }
+    QString n;
+    if (!fileName(Path(), name, &n, err)) return false;
+    if (!m_d->undelete(TS(ts[0].toInt(), ts[1].toInt()), k[1].toInt(), QByteArray::fromHex(k[2].toLatin1()), n, err)) return false;
+    if (where) *where = Path({n});
+    return true;
+}
+
 // ------------------------------------------------------------------------------------------------ the opened disc
 
 // track0: a short track 0 stored at its own size (0: a full track).

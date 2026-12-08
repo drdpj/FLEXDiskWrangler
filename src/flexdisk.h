@@ -169,6 +169,24 @@ public:
     // anything else is zeroed. *entries counts the slots changed. Ends with a reload.
     bool eraseDeleted(int *entries, QString *err);
 
+    // ----- undelete (series undelete; docs/disc-format.md, "Undelete"). Every deleted entry ($FF first, a sector count
+    // and a first sector), in the directory's order, with its old chain where that is still whole in the free chain
+    // (from its first sector to its last in exactly its count, every sector on the free chain) and claimed by no other
+    // deleted entry; why says otherwise what is gone. name: "?AME.EXT" (FLEX overwrote the first letter).
+    struct DeletedFile {
+        TS dirSector;
+        int index = 0;                       // the entry in its directory sector
+        QByteArray entry;                    // its 24 bytes
+        QString name;
+        QVector<TS> chain;                   // whole, or as far as it went
+        QString why;                         // empty: it can be restored
+    };
+    QVector<DeletedFile> deletedFiles() const;
+    // Restores one, as deletedFiles listed it (refused if its entry has changed or it can't be restored): its chain cut
+    // out of the free chain (the sector before it linked to the one after; the SIR's first free, last free and count
+    // as that leaves them), its last sector linked to 0/0 again, its entry given the name (the rest kept), then the SIR.
+    bool undelete(const TS &dirSector, int index, const QByteArray &entry, const QString &name, QString *err);
+
     // ----- writing (series flex-2). Names are given as stored ("NAME.EXT", upper case); the caller checks them
     // against the name rules. Each refuses with FLEX's reason where FLEX refuses.
 
@@ -209,6 +227,7 @@ public:
 
 private:
     bool readDirectory(QString *err);
+    QVector<TS> freeChain() const;                                // to 0/0, or where it leaves the disc or loops
     qint64 offsetOf(const TS &ts) const {
         return (ts.t == 0 ? qint64(ts.s - 1) : m_t0 + qint64(ts.t - 1) * m_sir.sectors + ts.s - 1) * SectorSize;
     }

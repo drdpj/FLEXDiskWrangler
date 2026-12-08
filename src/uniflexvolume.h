@@ -69,6 +69,10 @@ public:
     bool hasUsage() const override { return true; }
     bool usage(dw::fs::UsageSink *sink, QString *err) const override;
     bool eraseDeleted(dw::fs::WipeResult *result, QString *err) override;
+    // Undelete (core v1.8.0): none. unlink keeps a removed file's name but frees its fdn with its block map cleared,
+    // so nothing says where its data was; the names are listed (Fs::unlinkedNames), none restorable.
+    bool canUndelete(QString *why) const override;
+    QVector<dw::fs::Deleted> deleted() const override;
 
     dw::fs::Entry entryOf(int node) const;
 

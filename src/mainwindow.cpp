@@ -159,6 +159,9 @@ dw::ui::DiscWindow::ActionSpec MainWindow::actionSpec(Act a) const {
     case Act::Rename: return {"Re&name...", {QKeySequence("F2")}, "Rename", QString()};
     case Act::Properties: return {"P&roperties...", {QKeySequence("Alt+Return")}, "Properties", QString()};
     case Act::Delete: return {"&Delete", dw::deleteKeys(), "Delete", QString()};
+    case Act::Undelete: return {"&Undelete...", {}, QString(), "Restore the deleted file chosen (View > Show deleted files)"};
+    case Act::ShowDeleted: return {"Show &deleted files", {}, QString(),
+                                   "List the deleted files the directory still holds, greyed, and whether each can be undeleted"};
     case Act::NewDirectory: return {"New &directory...", {QKeySequence("F7")}, "New dir",
                                     "New directory - on UniFLEX discs; a FLEX disc has one directory"};
     case Act::DiscMap: return {"Disc &map...", {}, QString(), "What every sector of the disc holds"};
@@ -191,7 +194,7 @@ dw::ui::VolumePane *MainWindow::createPane(const QString &group) {
 
 QList<QAction *> MainWindow::contextActions() const {     // the Edit menu's order
     return {action(Act::View), action(Act::Extract), nullptr, action(Act::AddFiles), action(Act::NewDirectory), nullptr, action(Act::Copy), action(Act::Paste),
-            nullptr, action(Act::Rename), action(Act::Properties), action(Act::Delete)};
+            nullptr, action(Act::Rename), action(Act::Properties), action(Act::Delete), action(Act::Undelete)};
 }
 
 MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
@@ -215,9 +218,12 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     edit->addSeparator();
     edit->addActions({action(Act::Copy), action(Act::Paste)});
     edit->addSeparator();
-    edit->addActions({action(Act::Rename), action(Act::Properties), action(Act::Delete)});
+    edit->addActions({action(Act::Rename), action(Act::Properties), action(Act::Delete), action(Act::Undelete)});
     edit->addSeparator();
     m_actLabel = edit->addAction("Volume &name...", this, [this] { editVolume(0, "label"); });
+
+    QMenu *view = menuBar()->addMenu("&View");          // (core v1.8.0: the three programs' View menus are the same)
+    view->addAction(action(Act::ShowDeleted));
 
     QMenu *tools = menuBar()->addMenu("&Tools");
     m_actCheck = tools->addAction("&Check disc", this, &MainWindow::checkDisc);

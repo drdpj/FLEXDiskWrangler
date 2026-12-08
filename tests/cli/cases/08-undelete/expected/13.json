@@ -1,0 +1,30 @@
+{
+    "changes": [
+    ],
+    "command": "ls",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_u.dsk",
+    "ok": true,
+    "result": {
+        "entries": [
+            {
+                "ask": [
+                ],
+                "name": "GAME.CMD",
+                "path": "/GAME.CMD",
+                "restorable": false,
+                "size": 0,
+                "sizeExact": false,
+                "why": "UniFLEX keeps nothing of where a removed file's data was: unlink frees its fdn with the block map cleared, and its blocks go back on the free list"
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "UniFLEX",
+    "warnings": [
+    ]
+}

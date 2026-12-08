@@ -1,0 +1,32 @@
+{
+    "changes": [
+    ],
+    "command": "ls",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_r.dsk",
+    "ok": true,
+    "result": {
+        "entries": [
+            {
+                "ask": [
+                    "name"
+                ],
+                "modified": "2000-01-01T00:00:00",
+                "name": "?AME.CMD",
+                "path": "?AME.CMD",
+                "restorable": false,
+                "size": 5040,
+                "sizeExact": false,
+                "why": "sector 1/7 is now part of TAKER.DAT"
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

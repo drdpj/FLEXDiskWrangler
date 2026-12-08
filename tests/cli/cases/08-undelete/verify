@@ -1,0 +1,12 @@
+# the restored files read back as they went in (to a whole sector); the independent reader agrees on what the first
+# undelete changed; the refused undelete changed nothing
+set -e
+cmp before_r.dsk img_r.dsk
+mkdir -p out
+"$TOOL" get img.dsk GAME.CMD README.TXT out/ > /dev/null
+python3 -I - <<'PY'
+import sys
+for got, want in [('out/game.cmd', 'host/GAME.CMD'), ('out/readme.txt', 'host/README.TXT')]:
+    g, w = open(got, 'rb').read(), open(want, 'rb').read()
+    if g[:len(w)] != w or len(g) - len(w) >= 252 or g[len(w):].strip(b'\0'): sys.exit('%s differs from %s' % (got, want))
+PY

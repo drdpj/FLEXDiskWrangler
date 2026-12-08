@@ -86,9 +86,10 @@ discs keep a short track 0 padded; container ones are the disc itself (`writeNew
 Menus, button bar and context menu in the family's order (CP/M Disk Wrangler's AGENTS.md, "The window"): File: New
 window, New disc image, Open | Save, Save as, Revert | Create local config file | Close, Quit. Edit: View (F3), Extract
 to folder (Ctrl+E) | Add files, New directory (F7, as Acorn's; UniFLEX discs only) | Copy, Paste | Rename (F2), Properties
-(Alt+Return), Delete | Volume name. Tools: Check disc (Ctrl+K), Disc map, Clear unused space, Disc information (Ctrl+I) |
+(Alt+Return), Delete, Undelete | Volume name. View: Show deleted files (core v1.8.0). Tools: Check disc (Ctrl+K), Disc map, Clear unused space, Disc information (Ctrl+I) |
 Copy boot loader from, Link boot loader to file | Keep a .bak copy when saving. Buttons: View, Extract, Add files, New dir, Rename, Properties,
-Delete. `guitest` asserts the order. Window title `<file> * - FLEX Disk Wrangler`. On a UniFLEX disc, files copied in
+Delete. The context menu has Undelete after Delete. `guitest` asserts the order and the menu bar (File, Edit, View,
+Tools, Help). Window title `<file> * - FLEX Disk Wrangler`. On a UniFLEX disc, files copied in
 go to the folder selected (or the selected file's folder), or the one dropped on (a drop below the rows: the root, never
 the row being dragged). Dragging within a UniFLEX tree moves (a name the folder already has is refused, never replaced).
 

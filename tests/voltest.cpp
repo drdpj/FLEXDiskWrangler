@@ -926,6 +926,83 @@ static void discMap(const QString &dir, const QString &work) {
     } else CHECK(false, "short0.imd and its raw copy (made by the containers section) open: " + err);
 }
 
+static void undelete(const QString &dir, const QString &work) {
+    printf("undelete (series undelete): FlexVolume and UniFlexVolume deleted() / undelete()\n");
+    QString err, why;
+    const QString path = work + "/undel.dsk";
+    QFile::remove(path);
+    QFile::copy(dir + "/basic.dsk", path);
+    Flex::OpenedDisc od;
+    CHECK(openDisc(path, &od, &err), "basic.dsk: " + err);
+    if (!od.disk()) return;
+    dw::fs::Disc &disc = od.disc();
+    dw::fs::Volume *v = disc.volume(0);
+    auto find = [](const QVector<dw::fs::Deleted> &l, const QString &text) {
+        for (const dw::fs::Deleted &d : l) if (d.text == text) return d;
+        return dw::fs::Deleted();
+    };
+    QVector<dw::fs::Deleted> l = v->deleted();
+    CHECK(v->canUndelete(&why) && l.size() == 1 && l[0].text == "?LDFILE.BAK" && !l[0].restorable &&
+              l[0].why == "its entry names no sectors (FLEX marks a file deleted when nothing was written to it)",
+          "basic.dsk's own deleted entry: listed, it names no sectors: " + l.value(0).why);
+    QByteArray readme, ran, got;
+    v->read(Path({"README.TXT"}), &readme, &err);
+    v->read(Path({"DATA.RAN"}), &ran, &err);
+    const int ranSectors = od.disk()->files()[od.disk()->indexOf("DATA.RAN")].sectors;
+    CHECK(disc.transact([&](QString *e) { return v->remove(Path({"README.TXT"}), e) && v->remove(Path({"DATA.RAN"}), e); }, &err),
+          "README.TXT and DATA.RAN (random) deleted: " + err);
+    l = v->deleted();
+    const dw::fs::Deleted rd = find(l, "?EADME.TXT"), rr = find(l, "?ATA.RAN");
+    CHECK(l.size() == 3 && rd.restorable && rd.askName && !rd.askUser && rd.name == "?EADME.TXT" && rd.owner == Path({"?EADME.TXT"}) &&
+              rd.units == 9 && !rd.sizeExact && rd.size == 9 * 252 && rr.restorable && rr.units == ranSectors && rr.size == (ranSectors - 2) * 252,
+          QString("?EADME.TXT (9 sectors) and ?ATA.RAN (%1, its data %2 bytes without the map) can be undeleted").arg(rr.units).arg(rr.size));
+    const QByteArray before = staged(od);
+    CHECK(!disc.transact([&](QString *e) { return v->undelete(rd, "?EADME.TXT", {}, e); }, &err) && staged(od) == before,
+          "a name with its ? left: refused, nothing changed: " + err);
+    CHECK(!disc.transact([&](QString *e) { return v->undelete(rd, "PROG.CMD", {}, e); }, &err) && err.contains("already exists") && staged(od) == before,
+          "a name a file has: refused: " + err);
+    dw::fs::Deleted stale = rd;
+    const bool ff = stale.key.endsWith("ff");                     // its last byte (the year), changed whatever it was
+    stale.key.chop(2);
+    stale.key += ff ? "00" : "ff";
+    CHECK(!disc.transact([&](QString *e) { return v->undelete(stale, "README.TXT", {}, e); }, &err) && err.contains("changed since it was listed") &&
+              staged(od) == before, "an entry changed since it was listed: refused: " + err);
+    Path where;
+    CHECK(disc.transact([&](QString *e) { return v->undelete(rd, "readme.txt", {}, e, &where); }, &err) && where == Path({"README.TXT"}) &&
+              v->read(where, &got, &err) && got == readme && v->check().ok(), "?EADME.TXT restored as README.TXT, the same bytes, the disc checks: " + err);
+    const QString mem = describe(*od.disk());
+    CHECK(od.disk()->reload(&err) && describe(*od.disk()) == mem, "reload() gives what the undelete left in memory");
+    CHECK(disc.transact([&](QString *e) { return v->undelete(find(v->deleted(), "?ATA.RAN"), "DATA.RAN", {}, e); }, &err) &&
+              v->read(Path({"DATA.RAN"}), &got, &err) && got == ran && v->check().ok(), "?ATA.RAN restored: a random file, the same data: " + err);
+
+    // its sectors used again: DATA.RAN deleted; a new file takes the first deleted slot (OLDFILE.BAK's, before DATA.RAN's)
+    // and every free sector up to and including DATA.RAN's first
+    CHECK(disc.transact([&](QString *e) { return v->remove(Path({"DATA.RAN"}), e); }, &err), "DATA.RAN deleted again: " + err);
+    const int take = od.disk()->sir().freeCount - ranSectors + 1;
+    CHECK(disc.transact([&](QString *e) { return v->write(Path(), "TAKER.DAT", QByteArray(take * 252, 't'), {}, QDateTime(), false, e); }, &err),
+          QString("TAKER.DAT (%1 sectors) takes them: ").arg(take) + err);
+    const dw::fs::Deleted gone = find(v->deleted(), "?ATA.RAN");
+    CHECK(!gone.restorable && gone.why.contains("is now part of TAKER.DAT"), "?ATA.RAN: " + gone.why);
+    const QByteArray b2 = staged(od);
+    CHECK(!disc.transact([&](QString *e) { return v->undelete(gone, "DATA.RAN", {}, e); }, &err) && err.startsWith("it can't be restored whole: ") &&
+              staged(od) == b2, "refused, nothing changed: " + err);
+
+    // UniFLEX: no undelete; the names unlink left are listed
+    const QString up = work + "/undel-uf.dsk";
+    QFile::remove(up);
+    QFile::copy(dir + "/uf-basic.dsk", up);
+    Flex::OpenedDisc ou;
+    CHECK(openUniflex(up, &ou, &err), "uf-basic.dsk: " + err);
+    dw::fs::Volume *uv = ou.disc().volume(0);
+    if (!uv) return;
+    CHECK(!uv->canUndelete(&why) && why.startsWith("UniFLEX keeps nothing of where a removed file's data was"), "UniFLEX: no undelete: " + why);
+    CHECK(ou.disc().transact([&](QString *e) { return uv->remove(Path({"readme"}), e); }, &err), "/readme removed: " + err);
+    l = uv->deleted();
+    const dw::fs::Deleted ur = find(l, "/readme");
+    CHECK(!ur.name.isEmpty() && !ur.restorable && ur.why == why && ur.dir.isRoot() && ur.owner == Path({"readme"}), "its name listed, not restorable");
+    CHECK(!ou.disc().transact([&](QString *e) { return uv->undelete(ur, "readme", {}, e); }, &err) && err == why, "undelete refused: " + err);
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (argc < 2) { fprintf(stderr, "usage: voltest <dir made by flex_check.py make and uniflex_check.py make> [<sample discs> [<UniFLEX samples>]]\n"); return 2; }
@@ -939,6 +1016,7 @@ int main(int argc, char **argv) {
     track0(dir, work);
     containers(dir, work);
     discMap(dir, work);
+    undelete(dir, work);
     faults(dir);
     names();
     uniflexBasic(dir, work);

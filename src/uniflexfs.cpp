@@ -360,6 +360,35 @@ bool Fs::freeList(QVector<qint64> *blocks, QString *why, QVector<qint64> *links)
     }
 }
 
+QVector<QStringList> Fs::unlinkedNames() const {
+    QVector<QStringList> out;
+    for (int i = 0; i < m_nodes.size(); ++i) {
+        const Fdn *f = fdnOf(m_nodes[i]);
+        if (!m_nodes[i].problem.isEmpty() || !f || !f->isDir()) continue;
+        QVector<qint64> data;
+        QString why;
+        if (!blocksOf(*f, &data, nullptr, nullptr, &why)) continue;
+        QByteArray dir;
+        for (qint64 b : data) {
+            QByteArray blk(BlockSize, '\0');
+            if (b && !readBlock(b, &blk, &why)) break;
+            dir += blk;
+        }
+        dir.truncate(int(f->size));
+        for (int o = 0; o + DirEntrySize <= dir.size(); o += DirEntrySize) {
+            if (u16(dir, o)) continue;
+            QByteArray name = dir.mid(o + 2, NameLength);
+            const int nul = name.indexOf('\0');
+            if (nul >= 0) name.truncate(nul);
+            if (name.isEmpty()) continue;
+            QStringList p = pathOf(i);
+            p << QString::fromLatin1(name);
+            out << p;
+        }
+    }
+    return out;
+}
+
 void Fs::usage(dw::fs::UsageSink *sink) const {
     using dw::fs::Use;
     if (m_nodes.isEmpty()) return;
@@ -391,30 +420,7 @@ void Fs::usage(dw::fs::UsageSink *sink) const {
     }
 
     // names unlinked: the slot's fdn is 0, its name left as it was
-    for (int i = 0; i < m_nodes.size(); ++i) {
-        const Fdn *f = fdnOf(m_nodes[i]);
-        if (!m_nodes[i].problem.isEmpty() || !f || !f->isDir()) continue;
-        QVector<qint64> data;
-        QString why;
-        if (!blocksOf(*f, &data, nullptr, nullptr, &why)) continue;
-        QByteArray dir;
-        for (qint64 b : data) {
-            QByteArray blk(BlockSize, '\0');
-            if (b && !readBlock(b, &blk, &why)) break;
-            dir += blk;
-        }
-        dir.truncate(int(f->size));
-        for (int o = 0; o + DirEntrySize <= dir.size(); o += DirEntrySize) {
-            if (u16(dir, o)) continue;
-            QByteArray name = dir.mid(o + 2, NameLength);
-            const int nul = name.indexOf('\0');
-            if (nul >= 0) name.truncate(nul);
-            if (name.isEmpty()) continue;
-            QStringList p = pathOf(i);
-            p << QString::fromLatin1(name);
-            sink->owner(dw::fs::Path(p), printable("/" + p.join('/')) + " (deleted)", true);
-        }
-    }
+    for (const QStringList &p : unlinkedNames()) sink->owner(dw::fs::Path(p), printable("/" + p.join('/')) + " (deleted)", true);
 
     QVector<qint64> free, links;
     QString why;

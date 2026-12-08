@@ -1,0 +1,30 @@
+#!/bin/bash
+# undelete (series undelete): a FLEX disc with README.TXT, GAME.CMD and NOTES.TXT, GAME.CMD and README.TXT deleted (their
+# chains appended to the free chain, $FF in their entries' first bytes); a copy where a new file has taken GAME.CMD's
+# sectors (it takes the first deleted slot, README.TXT's, and the free chain's head: every never-used sector and then
+# GAME.CMD's); a UniFLEX disc with a file put and removed (unlink leaves only its name)
+mkdir -p host                                           # (git keeps no empty folder)
+python3 -c "open('host/README.TXT', 'w').write(''.join('line %d of the readme\r' % i for i in range(60)))"
+python3 -c "open('host/GAME.CMD', 'wb').write(bytes((i * 7 + 3) & 0xFF for i in range(5000)))"
+python3 -c "open('host/NOTES.TXT', 'w').write('notes\r' * 100)"
+touch -d '2000-01-01 00:00:00' host/*
+"$TOOL" new img.dsk --format=flex-40x10 --title=UNDELETE > /dev/null
+"$TOOL" put img.dsk host/README.TXT host/GAME.CMD host/NOTES.TXT / > /dev/null
+"$TOOL" rm img.dsk GAME.CMD README.TXT > /dev/null
+cp img.dsk img_r.dsk
+cp img.dsk before.dsk
+# the free sectors ahead of GAME.CMD's chain, plus one: TAKER.DAT reaches its first sector
+ahead=$(python3 -I -c "
+import sys; sys.path.insert(0, sys.argv[1]); import flex_check as fc
+d = fc.Disc(open('img_r.dsk', 'rb').read()); g = [x for x in fc.deleted_files(d) if x[0] == '?AME.CMD'][0]
+print(d.walk(d.first_free)[0].index(g[3][0]) + 1)" "$TESTS")
+python3 -c "import sys; open('host/TAKER.DAT', 'wb').write(b't' * 252 * int(sys.argv[1]))" "$ahead"
+touch -d '2000-01-01 00:00:00' host/TAKER.DAT
+"$TOOL" put img_r.dsk host/TAKER.DAT / > /dev/null
+cp img_r.dsk before_r.dsk
+python3 -I "$TESTS/flex_check.py" make syn > /dev/null
+python3 -I "$TESTS/uniflex_check.py" make syn > /dev/null
+cp syn/uf-basic.dsk img_u.dsk
+"$TOOL" put img_u.dsk host/GAME.CMD / > /dev/null
+"$TOOL" rm img_u.dsk /GAME.CMD > /dev/null
+rm -rf syn

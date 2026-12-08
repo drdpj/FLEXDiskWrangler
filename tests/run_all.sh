@@ -8,7 +8,7 @@
 # changes against the independent model of how FLEX writes (flex_check.py writes), its UniFLEX changes and new discs
 # against the independent model of how UniFLEX writes (uniflex_check.py writes), the discs in ImageDisk and extended
 # DSK files (containers_check.py), the disc map and clearing unused space on every disc against the independent
-# readers (map_real.sh), and the check that flexdw links no Qt GUI library.
+# readers (map_real.sh), undelete on every disc against the independent reader and its model (undelete_real.sh), and the check that flexdw links no Qt GUI library.
 # Ends "ALL PASSED" or "SOME TESTS FAILED"; exit status 0 only if everything passed.
 src=$(cd "$(dirname "$0")/.." && pwd)
 b=${1:?usage: run_all.sh <build dir> [<sample FLEX discs> [<sample UniFLEX discs>]]}; real=$2; ufreal=$3
@@ -106,6 +106,10 @@ grep -v ': new in ImageDisk' "$W/ct-new.log"; echo "$(grep -c ': new in ImageDis
 step "the disc map and Clear unused space (map_real.sh): every disc's map against the independent readers (flex_check.py and uniflex_check.py map), clearing against their check of what it may change${real:+, the sample discs}${ufreal:+, the UniFLEX samples}"
 timeout 2400 bash "$src/tests/map_real.sh" "$b/flexdw/flexdw" "$W/map" "$W/syn"/*.dsk ${real:+"$W/real"/*} ${ufreal:+"$W/ufreal"/*.dsk} > "$W/map.log" 2>&1 || fail=1
 grep -E "^FAIL|^FL2_0SWT|^FLEX2_B|^wd0|^map_real" "$W/map.log"
+
+step "undelete (undelete_real.sh): every disc's deleted files against the independent reader (flex_check.py deleted), each restorable one undeleted and checked against its model (flex_check.py undelete)${real:+, the sample discs' real deleted files}${ufreal:+, the UniFLEX samples (nothing offered)}"
+timeout 2400 bash "$src/tests/undelete_real.sh" "$b/flexdw/flexdw" "$W/undel" "$W/syn"/*.dsk ${real:+"$W/real"/*} ${ufreal:+"$W/ufreal"/*.dsk} > "$W/undel.log" 2>&1 || fail=1
+grep -E "^FAIL|^FL2_0SWT|^FLEX2_B|^ED_ASM|^undelete_real" "$W/undel.log"
 
 rm -rf "$W"
 echo; [ $fail -eq 0 ] && echo "ALL PASSED" || echo "SOME TESTS FAILED"

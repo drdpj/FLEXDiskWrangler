@@ -173,6 +173,8 @@ public:
     // system, and the volume's other blocks lost. A directory's names whose fdn is 0 (left by unlink) are deleted
     // entries with no blocks: owners only, as nothing says where the file's data was.
     void usage(dw::fs::UsageSink *sink) const;
+    // The names unlink left (a directory slot whose fdn is 0, its name kept), each as the path it had.
+    QVector<QStringList> unlinkedNames() const;
 
 private:
     bool readDir(const Fdn &f, QVector<QPair<int, QByteArray>> *entries, QString *why) const;

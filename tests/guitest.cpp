@@ -111,7 +111,13 @@ int main(int argc, char **argv) {
     wantFile << "&Close" << "&Quit";
     CHECK(file == wantFile, "File: " + file.join(", "));
     CHECK(edit == QStringList({"&View (text / hex)", "E&xtract to folder...", "|", "&Add files...", "New &directory...", "|", "&Copy", "&Paste", "|",
-                               "Re&name...", "P&roperties...", "&Delete", "|", "Volume &name..."}), "Edit: " + edit.join(", "));
+                               "Re&name...", "P&roperties...", "&Delete", "&Undelete...", "|", "Volume &name..."}), "Edit: " + edit.join(", "));
+    CHECK(menuTexts(menu(w, "&View")) == QStringList({"Show &deleted files"}), "View: Show deleted files (core v1.8.0)");
+    {
+        QStringList bar;
+        for (QAction *a : w->menuBar()->actions()) if (a->menu()) bar << a->text();
+        CHECK(bar == QStringList({"&File", "&Edit", "&View", "&Tools", "&Help"}), "the menu bar: " + bar.join(", "));
+    }
     CHECK(tools == QStringList({"&Check disc", "Disc &map...", "Clear &unused space...", "Disc &information", "|", "Copy &boot loader from...", "&Link boot loader to file", "|",
                                 "Keep a .bak copy when saving"}), "Tools: " + tools.join(", "));
 
@@ -550,6 +556,114 @@ int main(int argc, char **argv) {
         CHECK(bm->openFile(dir + "/bad-chain.dsk") && bm->action(Act::DiscMap)->isEnabled() && !bm->action(Act::ClearUnused)->isEnabled(),
               "a damaged disc: Disc map, but no Clear unused space");
         delete bm;
+    }
+
+    printf("undelete (series undelete): View > Show deleted files, Edit > Undelete, the map's button\n");
+    {
+        auto deletedRows = [](MainWindow *x) {
+            QVector<QTreeWidgetItem *> out;
+            QList<QTreeWidgetItem *> q;
+            dw::ui::VolumePane *p = x->hasUniflex() ? x->pane("uniflex") : x->pane();
+            for (int i = 0; p && i < p->topLevelItemCount(); ++i) q << p->topLevelItem(i);
+            while (!q.isEmpty()) {
+                QTreeWidgetItem *it = q.takeFirst();
+                if (dw::ui::VolumePane::rowOf(it).isDeleted()) out << it;
+                for (int i = 0; i < it->childCount(); ++i) q << it->child(i);
+            }
+            return out;
+        };
+        auto choose = [](MainWindow *x, QTreeWidgetItem *it) {
+            QTreeWidget *p = it->treeWidget();
+            p->clearSelection();
+            it->setSelected(true);
+            p->setCurrentItem(it);
+            QApplication::processEvents();
+        };
+        QTemporaryDir ud;
+        QFile::copy(dir + "/basic.dsk", ud.path() + "/u.dsk");
+        auto *uw = new MainWindow;
+        uw->show();
+        QString err;
+        CHECK(uw->openFile(ud.path() + "/u.dsk") && uw->writable(0), "a copy of basic.dsk");
+        dw::fs::Volume *v = uw->document()->disc().volume(0);
+        QByteArray readme, ran, got;
+        v->read(dw::fs::Path({"README.TXT"}), &readme, &err);
+        v->read(dw::fs::Path({"DATA.RAN"}), &ran, &err);
+        QAction *show = uw->action(Act::ShowDeleted), *und = uw->action(Act::Undelete);
+        CHECK(uw->deleteFiles({dw::ui::DiscWindow::Item(0, dw::fs::Path({"README.TXT"})), dw::ui::DiscWindow::Item(0, dw::fs::Path({"DATA.RAN"}))}, &err) &&
+                  uw->save(), "README.TXT and DATA.RAN (random) deleted, saved: " + err);
+        CHECK(show && und && show->isEnabled() && !show->isChecked() && !und->isEnabled() && deletedRows(uw).isEmpty(), "Show deleted files off; Undelete greyed");
+        show->trigger();
+        QApplication::processEvents();
+        QVector<QTreeWidgetItem *> rows = deletedRows(uw);
+        auto rowOf = [&](const QString &text) -> QTreeWidgetItem * { for (QTreeWidgetItem *r : rows) if (r->text(0) == text) return r; return nullptr; };
+        QTreeWidgetItem *rd = rowOf("?EADME.TXT  (deleted)"), *rr = rowOf("?ATA.RAN  (deleted)"), *old = rowOf("?LDFILE.BAK  (deleted)");
+        CHECK(rows.size() == 3 && rd && rr && old && rd->toolTip(0) == "Deleted: it can be undeleted" && rd->font(0).italic() &&
+                  rr->toolTip(0) == "Deleted: it can be undeleted",
+              QString("on: ?EADME.TXT and ?ATA.RAN greyed, can be undeleted (%1 rows)").arg(rows.size()));
+        CHECK(old && old->toolTip(0) == "Deleted: it can't be undeleted: its entry names no sectors (FLEX marks a file deleted when nothing was written to it)",
+              "basic.dsk's own ?LDFILE.BAK (no sectors): " + (old ? old->toolTip(0) : QString()));
+        CHECK(uw->statusBar()->currentMessage() == "3 deleted files shown", "status: " + uw->statusBar()->currentMessage());
+        if (rd) {
+            choose(uw, rd);
+            CHECK(und->isEnabled() && !uw->action(Act::Delete)->isEnabled(), "chosen: Undelete enabled, Delete not");
+            und->trigger();                // autoAnswer: the ? becomes X
+            QApplication::processEvents();
+            CHECK(v->read(dw::fs::Path({"XEADME.TXT"}), &got, &err) && got == readme && uw->document()->dirty() && v->check().ok(),
+                  "restored as XEADME.TXT, the same bytes, staged, the disc checks: " + err);
+            CHECK(uw->statusBar()->currentMessage() == "Undeleted ?EADME.TXT as /XEADME.TXT", "status: " + uw->statusBar()->currentMessage());
+        }
+        uw->action(Act::DiscMap)->trigger();
+        QApplication::processEvents();
+        dw::ui::DiscMapWindow *m = uw->discMapWindow();
+        int cell = -1;
+        if (m)
+            for (int i = 0; i < m->map().cells.size() && cell < 0; ++i) {
+                const int o = m->map().cells[i].owner;
+                if (o >= 0 && m->map().owners[o].path == dw::fs::Path({"?ATA.RAN"})) cell = i;
+            }
+        CHECK(m && cell >= 0, "the map shows ?ATA.RAN");
+        if (m && cell >= 0) {
+            m->showCell(cell);
+            CHECK(m->undeleteShown(), "its sector: an Undelete button");
+            m->requestUndelete();
+            QApplication::processEvents();
+            CHECK(v->read(dw::fs::Path({"XATA.RAN"}), &got, &err) && got == ran && deletedRows(uw).size() == 1,
+                  "undeleted from the map: XATA.RAN, its data the same (without its map sectors): " + err);
+            m->close();
+        }
+        uw->action(Act::Revert)->trigger();
+        QApplication::processEvents();
+        v = uw->document()->disc().volume(0);
+        CHECK(v && !uw->document()->dirty() && deletedRows(uw).size() == 3, "Revert: both deleted again");
+        delete uw;
+
+        // UniFLEX: the names unlink left, listed, none restorable
+        QFile::copy(dir + "/uf-basic.dsk", ud.path() + "/uf.dsk");
+        auto *fw = new MainWindow;
+        fw->show();
+        CHECK(fw->openFile(ud.path() + "/uf.dsk") && fw->hasUniflex() && fw->writable(0), "a copy of uf-basic.dsk");
+        QVector<dw::fs::Entry> l;
+        dw::fs::Volume *uv = fw->document()->disc().volume(0);
+        QString first;
+        if (uv && uv->list(dw::fs::Path(), &l, &err))
+            for (const dw::fs::Entry &e : l) if (e.kind == dw::fs::NodeKind::File && first.isEmpty() && e.name == "readme") first = e.name;
+        CHECK(!first.isEmpty() && fw->deleteFiles({dw::ui::DiscWindow::Item(0, dw::fs::Path({first}))}, &err), "/" + first + " deleted: " + err);
+        fw->action(Act::ShowDeleted)->trigger();
+        QApplication::processEvents();
+        CHECK(fw->statusBar()->currentMessage().startsWith("No undelete: UniFLEX keeps nothing of where a removed file's data was"),
+              "status: " + fw->statusBar()->currentMessage());
+        rows = deletedRows(fw);
+        CHECK(rows.size() == 1 && rows[0]->text(0) == first + "  (deleted)" && rows[0]->toolTip(0).startsWith("Deleted: it can't be undeleted: UniFLEX keeps nothing"),
+              "its name listed, can't be undeleted: " + (rows.isEmpty() ? QString() : rows[0]->toolTip(0)));
+        if (!rows.isEmpty()) {
+            const dw::device::Container::Snapshot snap = fw->document()->disc().container()->snapshot();
+            choose(fw, rows[0]);
+            fw->action(Act::Undelete)->trigger();
+            QApplication::processEvents();
+            CHECK(fw->document()->disc().container()->snapshot() == snap, "Undelete refuses it, nothing changed");
+        }
+        delete fw;
     }
 
     printf("discs that aren't FLEX\n");

@@ -78,6 +78,12 @@ public:
     bool hasUsage() const override { return true; }
     bool usage(dw::fs::UsageSink *sink, QString *err) const override;
     bool eraseDeleted(dw::fs::WipeResult *result, QString *err) override;
+    // Undelete (core v1.8.0): Disk::deletedFiles, named "?AME.EXT" (the first letter asked for: askName); a second of
+    // one name "?AME.EXT (2)". undelete checks the name as a new file's.
+    bool canUndelete(QString *) const override { return true; }
+    QVector<dw::fs::Deleted> deleted() const override;
+    bool undelete(const dw::fs::Deleted &d, const QString &name, const dw::fs::AttrValues &attrs, QString *err,
+                  dw::fs::Path *where = nullptr) override;
 
     static dw::fs::Entry entryOf(const File &f);
 

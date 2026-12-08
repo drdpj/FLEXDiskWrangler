@@ -1,0 +1,23 @@
+{
+    "changes": [
+    ],
+    "command": "undelete",
+    "dryRun": false,
+    "error": {
+        "code": 2,
+        "kind": "usage",
+        "message": "?AME.CMD: its name has lost a character; give the name with --as=NAME",
+        "path": "?AME.CMD"
+    },
+    "exit": 2,
+    "image": "img.dsk",
+    "ok": false,
+    "result": {
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

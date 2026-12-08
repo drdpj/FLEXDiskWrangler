@@ -1,0 +1,27 @@
+{
+    "changes": [
+        {
+            "from": "?AME.CMD",
+            "note": null,
+            "op": "undelete",
+            "path": "/GAME.CMD",
+            "vol": "FLEX"
+        }
+    ],
+    "command": "undelete",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img.dsk",
+    "ok": true,
+    "result": {
+        "from": "?AME.CMD",
+        "path": "/GAME.CMD"
+    },
+    "saved": true,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

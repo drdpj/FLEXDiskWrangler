@@ -345,6 +345,33 @@ bool UniFlexVolume::usage(dw::fs::UsageSink *sink, QString *) const {
     return true;
 }
 
+static const char *const NoUndelete =
+    "UniFLEX keeps nothing of where a removed file's data was: unlink frees its fdn with the block map cleared, and its "
+    "blocks go back on the free list";
+
+bool UniFlexVolume::canUndelete(QString *why) const {
+    if (why) *why = NoUndelete;
+    return false;
+}
+
+QVector<dw::fs::Deleted> UniFlexVolume::deleted() const {
+    QVector<dw::fs::Deleted> out;
+    QHash<QString, int> seen;
+    for (const QStringList &p : m_fs->unlinkedNames()) {
+        dw::fs::Deleted d;
+        d.owner = dw::fs::Path(p);
+        d.dir = d.owner.parent();
+        d.name = p.last();
+        d.text = displayPath(d.owner);
+        const int k = ++seen[d.text];
+        if (k > 1) d.text += QString(" (%1)").arg(k);
+        d.sizeExact = false;
+        d.why = NoUndelete;
+        out << d;
+    }
+    return out;
+}
+
 bool UniFlexVolume::eraseDeleted(dw::fs::WipeResult *result, QString *err) {
     Writer w(m_fs, nowSeconds());
     return w.clearUnlinkedNames(&result->entries, err);
