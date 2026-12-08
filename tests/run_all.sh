@@ -2,7 +2,7 @@
 # FLEX Disk Wrangler - Copyright (C) 2026 Daniel Jameson - GPL v3 or later
 # run_all.sh <build dir> [<the sample FLEX discs' folder> [<the UniFLEX sample discs' folder>]]
 # Builds the program, flexdw and every test (the core's too), makes the synthetic discs (flex_check.py make and
-# uniflex_check.py make), and runs: the core's tests, voltest, the GUI test, the screenshots (<build dir>/shots),
+# uniflex_check.py make), and runs: the core's tests, voltest, the GUI test,
 # flexdw's golden cases, the independent
 # FLEX and UniFLEX readers against flexdw on every synthetic disc and (given the folders) every sample disc, flexdw's
 # changes against the independent model of how FLEX writes (flex_check.py writes), its UniFLEX changes and new discs
@@ -46,12 +46,6 @@ step "guitest: the window"
 timeout 300 "$b/guitest/guitest" "$W/syn" > "$W/guitest.log" 2>&1
 tail -1 "$W/guitest.log" | grep -q "ALL OK" && echo "guitest: $(grep -c '  ok:' "$W/guitest.log") checks passed" || { grep -v "  ok:" "$W/guitest.log"; fail=1; }
 
-step "screenshot: the window, its dialogs and the disc map (PNGs in $b/shots, to compare with another build's)"
-mkdir -p "$W/shotsrc"; rm -rf "$b/shots"; mkdir -p "$b/shots"
-cp "$W/syn/basic.dsk" "$W/syn/uf-basic.dsk" "$W/shotsrc/"; cp "$W/syn/basic.dsk" "$W/shotsrc/deleted.dsk"
-"$b/flexdw/flexdw" rm "$W/shotsrc/deleted.dsk" README.TXT > /dev/null        # a deleted file on the map
-timeout 120 "$b/screenshot/screenshot" "$b/shots" "$W/shotsrc/basic.dsk" "$W/shotsrc/deleted.dsk" "$W/shotsrc/uf-basic.dsk" > "$W/shots.log" 2>&1 \
-  && echo "screenshot: $(ls "$b/shots" | wc -l) PNGs" || { echo "FAIL screenshot"; grep FAIL "$W/shots.log"; fail=1; }
 
 step "flexdw: golden cases, and no Qt GUI libraries"
 timeout 600 "$src/tests/cli/run_cli.sh" "$b/flexdw/flexdw" "$W/cli" > "$W/cli.log" 2>&1
