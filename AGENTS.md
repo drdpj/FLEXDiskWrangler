@@ -83,7 +83,7 @@ discs keep a short track 0 padded; container ones are the disc itself (`writeNew
 8. **No TSC code in the program**: FLEX's boot loader is copied from a disc the user has, never carried.
 
 ## The window (kept in step with the family)
-Menus, button bar and context menu in the family's order (CP/M Disk Wrangler's AGENTS.md, "The window"): File: New
+Menus, button bar and context menu in the family's order (CP/M Disk Wrangler's docs/window.md): File: New
 window, New disc image, Open | Save, Save as, Revert | Create local config file | Close, Quit. Edit: View (F3), Extract
 to folder (Ctrl+E) | Add files, New directory (F7, as Acorn's; UniFLEX discs only) | Copy, Paste | Rename (F2), Properties
 (Alt+Return), Delete, Undelete | Volume name. View: Show deleted files (core v1.8.0). Tools: Check disc (Ctrl+K), Disc map, Clear unused space, Disc information (Ctrl+I) |
