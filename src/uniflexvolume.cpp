@@ -357,7 +357,8 @@ bool UniFlexVolume::canUndelete(QString *why) const {
 QVector<dw::fs::Deleted> UniFlexVolume::deleted() const {
     QVector<dw::fs::Deleted> out;
     QHash<QString, int> seen;
-    for (const QStringList &p : m_fs->unlinkedNames()) {
+    const auto names = m_fs->unlinkedNames();
+    for (const QStringList &p : names) {
         dw::fs::Deleted d;
         d.owner = dw::fs::Path(p);
         d.dir = d.owner.parent();

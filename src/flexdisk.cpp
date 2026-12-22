@@ -258,7 +258,7 @@ dw::fs::Report Disk::check() const {
         QVector<TS> c;
         QString why;
         chain(f, &c, &why);
-        for (const TS &ts : c) claim(ts, f.name);
+        for (const TS &ts : std::as_const(c)) claim(ts, f.name);
         QByteArray last;
         QString e;
         if (readSector(f.end, &last, &e) && !tsAt(last, 0).isNull())
@@ -359,19 +359,21 @@ void Disk::usage(dw::fs::UsageSink *sink) const {
         QString why;
         chain(f, &c, &why);                                       // as far as it goes when it is broken
         const int owner = sink->owner(dw::fs::Path({f.name}));
-        for (const TS &ts : c) mark(ts, Use::File, owner);
+        for (const TS &ts : std::as_const(c)) mark(ts, Use::File, owner);
     }
 
     // deleted files whose chain is still whole in the free chain, claimed by no other (deletedFiles)
     QHash<uint, int> deletedOwner;
-    for (const DeletedFile &g : deletedFiles()) {
+    const auto deleted = deletedFiles();
+    for (const DeletedFile &g : deleted) {
         if (!g.why.isEmpty()) continue;
         const int owner = sink->owner(dw::fs::Path({g.name}), g.name + " (deleted)", true);
         for (const TS &ts : g.chain) deletedOwner.insert(keyOf(ts), owner);
     }
+    const auto free = freeChain();
     // each sector of the free chain free, or a deleted file's (a sector a file or the directory also holds stays theirs:
     // Check reports it)
-    for (const TS &ts : freeChain()) markFree(ts, deletedOwner.value(keyOf(ts), -1));
+    for (const TS &ts : free) markFree(ts, deletedOwner.value(keyOf(ts), -1));
     for (int t = 1; t <= m_sir.lastTrack; ++t)
         for (int s = 1; s <= m_sir.sectors; ++s)
             if (!marked.contains(keyOf(TS(t, s)))) mark(TS(t, s), Use::Lost, -1);
@@ -398,13 +400,14 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
     QVector<DeletedFile> out;
     if (!isAttached()) return out;
     QSet<uint> freeSet;
-    for (const TS &ts : freeChain()) freeSet.insert(keyOf(ts));
+    const auto free = freeChain();
+    for (const TS &ts : free) freeSet.insert(keyOf(ts));
     QHash<uint, QString> owner;                                    // a sector -> the file or the directory holding it
     for (const File &f : m_files) {
         QVector<TS> c;
         QString why;
         chain(f, &c, &why);
-        for (const TS &ts : c) owner.insert(keyOf(ts), f.name);
+        for (const TS &ts : std::as_const(c)) owner.insert(keyOf(ts), f.name);
     }
     for (const TS &ts : m_dirSectors) owner.insert(keyOf(ts), "the directory");
     QHash<uint, int> claims;
@@ -452,7 +455,7 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
                 if (!readSector(ts, &sb, &e)) { d.why = "sector " + ts.toString() + " can't be read"; break; }
                 ts = tsAt(sb, 0);
             }
-            if (d.why.isEmpty()) for (const TS &ts : d.chain) claims[keyOf(ts)]++;
+            if (d.why.isEmpty()) for (const TS &ts : std::as_const(d.chain)) claims[keyOf(ts)]++;
             out << d;
         }
     }
@@ -462,7 +465,7 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
         for (int k = 0; k < out.size() && d.why.isEmpty(); ++k) {
             const DeletedFile &o = out[k];
             if (&o == &d || !o.why.isEmpty()) continue;
-            for (const TS &ts : d.chain)
+            for (const TS &ts : std::as_const(d.chain))
                 if (claims.value(keyOf(ts)) > 1 && o.chain.contains(ts)) {
                     d.why = QString("sector %1 is also reached from the deleted %2").arg(ts.toString(), o.name);
                     break;
@@ -476,7 +479,8 @@ bool Disk::undelete(const TS &dirSector, int index, const QByteArray &entry, con
     if (!isAttached()) { *err = "no disc"; return false; }
     DeletedFile d;
     bool found = false;
-    for (const DeletedFile &x : deletedFiles())
+    const auto deleted = deletedFiles();
+    for (const DeletedFile &x : deleted)
         if (x.dirSector == dirSector && x.index == index) { d = x; found = true; }
     if (!found || d.entry != entry) { *err = "its directory entry has changed since it was listed"; return false; }
     if (!d.why.isEmpty()) { *err = "it can't be restored whole: " + d.why; return false; }
@@ -634,7 +638,7 @@ bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, b
     // never-used one; so it is the first slot that is either.
     TS slotSector;
     int slotIndex = -1;
-    for (const TS &ds : m_dirSectors) {
+    for (const TS &ds : std::as_const(m_dirSectors)) {
         QByteArray b;
         if (!readSector(ds, &b, err)) return false;
         for (int i = 0; i < EntriesPerDirSector && slotIndex < 0; ++i) {
@@ -825,7 +829,7 @@ bool Disk::hasLoader() const {
     QByteArray a;
     QString e;
     if (!readSector(TS(0, 1), &a, &e)) return false;
-    for (char c : a) if (c) return true;
+    for (char c : std::as_const(a)) if (c) return true;
     return false;
 }
 

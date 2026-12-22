@@ -41,7 +41,8 @@ bool NameRules::valid(const QString &name, dw::fs::NodeKind kind, QString *why) 
     if (n.isEmpty() || n.size() > 8) { *why = "a FLEX name has 1 to 8 characters before the dot"; return false; }
     if (x.size() > 3 || x.contains('.')) { *why = "a FLEX extension has up to 3 characters"; return false; }
     if (!n[0].isLetter() || n[0].unicode() > 127) { *why = "a FLEX name starts with a letter"; return false; }
-    for (QChar c : n + x)
+    const QString chars = n + x;
+    for (QChar c : chars)
         if (!nameChar(c)) { *why = QString("'%1' can't be in a FLEX name (letters, digits, - and _)").arg(c); return false; }
     return true;
 }
@@ -51,7 +52,8 @@ QString NameRules::fromHost(const QString &hostName, dw::fs::NodeKind) const {
     QString n = dot <= 0 ? hostName : hostName.left(dot), x = dot <= 0 ? QString() : hostName.mid(dot + 1);
     auto clean = [](const QString &s, int max) {
         QString o;
-        for (QChar c : s.toUpper()) {
+        const QString chars = s.toUpper();
+        for (QChar c : chars) {
             if (o.size() == max) break;
             if (nameChar(c)) o += c;
             else if (c == ' ' || c == '.') o += '_';
@@ -233,7 +235,8 @@ bool FlexVolume::eraseDeleted(dw::fs::WipeResult *result, QString *err) { return
 QVector<dw::fs::Deleted> FlexVolume::deleted() const {
     QVector<dw::fs::Deleted> out;
     QHash<QString, int> seen;
-    for (const Disk::DeletedFile &f : m_d->deletedFiles()) {
+    const auto deleted = m_d->deletedFiles();
+    for (const Disk::DeletedFile &f : deleted) {
         dw::fs::Deleted d;
         d.name = f.name;
         const int n = ++seen[f.name];
@@ -636,7 +639,8 @@ QVector<dw::fs::Preset> presets() {
 
 void addPresets() {
     dw::fs::presets().removeSource("flex");
-    for (const dw::fs::Preset &p : presets()) dw::fs::presets().add(p);
+    const auto list = presets();
+    for (const dw::fs::Preset &p : list) dw::fs::presets().add(p);
 }
 
 const dw::fs::Preset *findPreset(const QString &id) {
@@ -852,7 +856,7 @@ QVector<dw::fs::Candidate> OtherSystemsProbe::probe(const dw::fs::ProbeContext &
         qAbs(qint64(tot) * 256 - size) <= 256 * 64) {
         QByteArray name = lsn0.mid(0x1F, 32);
         QString vol;
-        for (char ch : name) { vol += QChar(uchar(ch) & 0x7F); if (uchar(ch) & 0x80) break; }
+        for (char ch : std::as_const(name)) { vol += QChar(uchar(ch) & 0x7F); if (uchar(ch) & 0x80) break; }
         dw::fs::Candidate c;
         c.fsId = "os9";
         c.name = "OS-9";

@@ -247,7 +247,8 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
 
     ButtonBar::makeButtonBar(addToolBar("Main"), {action(Act::View), action(Act::Extract), action(Act::AddFiles), action(Act::NewDirectory), action(Act::Rename),
                                                   action(Act::Properties), action(Act::Delete)});
-    for (dw::ui::VolumePane *p : panes()) {
+    const auto paneList = panes();
+    for (dw::ui::VolumePane *p : paneList) {
         connect(p, &FlexPane::dragOutFinished, this, [this](int files, int, const QStringList &errors) {
             if (!errors.isEmpty()) message("Drag", errors.join("\n"));
             else showMessage(QString("Copied %1 file%2 out of the disc.").arg(files).arg(files == 1 ? "" : "s"));
@@ -499,7 +500,7 @@ bool MainWindow::propertiesEditor(const QVector<Item> &items, PropertiesEdit *ed
     for (Box &b : boxes) {
         b.cb = new QCheckBox(b.label);
         int on = 0;
-        for (const Flex::File &f : files) if (f.attr & b.bit) ++on;
+        for (const Flex::File &f : std::as_const(files)) if (f.attr & b.bit) ++on;
         if (on == 0) b.cb->setCheckState(Qt::Unchecked);
         else if (on == files.size()) b.cb->setCheckState(Qt::Checked);
         else { b.cb->setTristate(true); b.cb->setCheckState(Qt::PartiallyChecked); }
@@ -514,7 +515,7 @@ bool MainWindow::propertiesEditor(const QVector<Item> &items, PropertiesEdit *ed
     connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
     if (d.exec() != QDialog::Accepted || !w) return false;
-    for (const Flex::File &f : files) {
+    for (const Flex::File &f : std::as_const(files)) {
         PropertyChange c;
         c.item = Item(0, dw::fs::Path({f.name}));
         for (const Box &b : boxes) {
@@ -750,7 +751,7 @@ void MainWindow::importPaths(const QStringList &paths, const dw::fs::Path &dir) 
     QVector<dw::xfer::HostReadError> errors;
     const QVector<dw::TransferItem> items = dw::xfer::readHost(paths, Flex::hostRead(), &errors);
     QVector<dw::xfer::ImportError> readErrors;
-    for (const dw::xfer::HostReadError &e : errors) {
+    for (const dw::xfer::HostReadError &e : std::as_const(errors)) {
         dw::xfer::ImportError ie;
         ie.kind = dw::xfer::ImportError::Failed;
         ie.why = e.kind == dw::xfer::HostReadError::TooLarge ? "too large for the disc"
@@ -854,7 +855,7 @@ bool MainWindow::moveItems(const QVector<Item> &items, const dw::fs::Path &dir, 
     const bool done = m_doc.disc().transact([&](QString *e) {
         dw::fs::Volume *v = m_doc.disc().volume(0);
         if (!v) { *e = "no volume"; return false; }
-        for (const Item &it : todo)
+        for (const Item &it : std::as_const(todo))
             if (!v->rename(it.path, dir.child(it.path.name()), e)) { *e = UniFlex::printable(it.path.name()) + ": " + *e; return false; }
         return true;
     }, err);
@@ -1022,7 +1023,7 @@ bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *e
             QString why;
             const bool ok = fs.blocksOf(*f, &data, &indirect, nullptr, &why);
             int holes = 0;
-            for (qint64 b : data) if (!b) ++holes;
+            for (qint64 b : std::as_const(data)) if (!b) ++holes;
             l << QString("<b>Size:</b> %1 bytes").arg(f->size) +
                      (ok ? QString(", %1 block%2%3%4").arg(data.size() - holes).arg(data.size() - holes == 1 ? "" : "s")
                                .arg(indirect.isEmpty() ? QString() : QString(" and %1 indirect").arg(indirect.size()))
@@ -1060,7 +1061,7 @@ bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *e
     for (Box &b : boxes) {
         b.cb = new QCheckBox(b.label);
         int on = 0;
-        for (const It &i : its) if (i.f.access & b.bit) ++on;
+        for (const It &i : std::as_const(its)) if (i.f.access & b.bit) ++on;
         if (on == 0) b.cb->setCheckState(Qt::Unchecked);
         else if (on == its.size()) b.cb->setCheckState(Qt::Checked);
         else { b.cb->setTristate(true); b.cb->setCheckState(Qt::PartiallyChecked); }
@@ -1069,7 +1070,7 @@ bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *e
     }
     auto *owner = new QLineEdit;
     bool sameOwner = true;
-    for (const It &i : its) if (i.f.owner != its[0].f.owner) sameOwner = false;
+    for (const It &i : std::as_const(its)) if (i.f.owner != its[0].f.owner) sameOwner = false;
     owner->setText(sameOwner ? QString::number(its[0].f.owner) : QString());
     owner->setPlaceholderText(sameOwner ? QString() : "(different owners: leave empty to keep them)");
     owner->setReadOnly(!w);
@@ -1084,7 +1085,7 @@ bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *e
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted || !w) return false;
     edit->eachOnItsOwn = true;
-    for (const It &i : its) {
+    for (const It &i : std::as_const(its)) {
         PropertyChange c;
         c.item = i.item;
         for (const Box &b : boxes) {

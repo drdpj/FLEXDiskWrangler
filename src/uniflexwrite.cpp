@@ -520,7 +520,7 @@ bool Writer::removeIn(int dir, const QByteArray &name, QString *err) {
     if (f.isDir()) {
         QVector<Entry> kids;
         if (!entries(n, &kids, err)) return false;
-        for (const Entry &k : kids) {
+        for (const Entry &k : std::as_const(kids)) {
             const QByteArray kn = k.name.left(k.name.indexOf('\0') < 0 ? NameLength : k.name.indexOf('\0'));
             if (!k.fdn || kn == "." || kn == "..") continue;
             if (!removeIn(n, kn, err)) return false;

@@ -192,7 +192,7 @@ bool Fs::readDir(const Fdn &f, QVector<QPair<int, QByteArray>> *entries, QString
     QVector<qint64> blocks;
     if (!blocksOf(f, &blocks, nullptr, nullptr, why)) return false;
     QByteArray data;
-    for (qint64 b : blocks) {
+    for (qint64 b : std::as_const(blocks)) {
         QByteArray blk(BlockSize, '\0');
         if (b && !readBlock(b, &blk, why)) return false;
         data += blk;
@@ -242,7 +242,7 @@ bool Fs::reload(QString *err) {
         bool dot = false, dotdot = false;
         const int parentFdn = at == 0 ? RootFdn : m_nodes[m_nodes[at].parent].fdn;
         QSet<QByteArray> names;
-        for (const auto &e : entries) {
+        for (const auto &e : std::as_const(entries)) {
             if (e.first <= m_fdns.size()) m_refs[e.first - 1]++;
             if (e.second == ".") {
                 if (e.first != f->number) m_treeErrors << QString("%1: its . names fdn %2, not itself (%3)").arg(path(at)).arg(e.first).arg(f->number);
@@ -369,7 +369,7 @@ QVector<QStringList> Fs::unlinkedNames() const {
         QString why;
         if (!blocksOf(*f, &data, nullptr, nullptr, &why)) continue;
         QByteArray dir;
-        for (qint64 b : data) {
+        for (qint64 b : std::as_const(data)) {
             QByteArray blk(BlockSize, '\0');
             if (b && !readBlock(b, &blk, &why)) break;
             dir += blk;
@@ -419,15 +419,16 @@ void Fs::usage(dw::fs::UsageSink *sink) const {
             for (qint64 b : *v) if (b) mark(b, u, owner);
     }
 
+    const auto names = unlinkedNames();
     // names unlinked: the slot's fdn is 0, its name left as it was
-    for (const QStringList &p : unlinkedNames()) sink->owner(dw::fs::Path(p), printable("/" + p.join('/')) + " (deleted)", true);
+    for (const QStringList &p : names) sink->owner(dw::fs::Path(p), printable("/" + p.join('/')) + " (deleted)", true);
 
     QVector<qint64> free, links;
     QString why;
     freeList(&free, &why, &links);                                // as far as it can be followed
     const QSet<qint64> isLink(links.begin(), links.end());
     const dw::fs::KeepRanges list = {qMakePair(0, 3 * SirFreeMax)};
-    for (qint64 b : free) {
+    for (qint64 b : std::as_const(free)) {
         if (b < 0 || b >= blocks || marked[int(b)]) continue;
         marked[int(b)] = true;
         sink->markFree(m_disc, b * BlockSize, BlockSize, isLink.contains(b) ? list : dw::fs::KeepRanges(), -1, b, BlockSize);
@@ -469,9 +470,9 @@ dw::fs::Report Fs::check() const {
         QString why;
         if (!blocksOf(*f, &data, &indirect, &beyond, &why)) continue;              // the node's problem says so
         const QString who = i == 0 ? QString("/") : path(i);
-        for (qint64 b : data) if (b) own(b, who);
-        for (qint64 b : indirect) own(b, who + " (an indirect block)");
-        for (qint64 b : beyond) own(b, who);
+        for (qint64 b : std::as_const(data)) if (b) own(b, who);
+        for (qint64 b : std::as_const(indirect)) own(b, who + " (an indirect block)");
+        for (qint64 b : std::as_const(beyond)) own(b, who);
         if (!beyond.isEmpty())
             r.warnings << QString("%1: its block map holds %2 block%3 after the end of its size").arg(who).arg(beyond.size()).arg(beyond.size() == 1 ? "" : "s");
     }
@@ -480,7 +481,7 @@ dw::fs::Report Fs::check() const {
     QVector<qint64> free;
     QString why;
     if (!freeList(&free, &why)) r.errors << (why.startsWith("the free list") ? why : "the free list: " + why);
-    for (qint64 b : free) own(b, "the free list");
+    for (qint64 b : std::as_const(free)) own(b, "the free list");
     if (free.size() != m_sir.freeBlocks)
         r.errors << QString("the SIR counts %1 free blocks, but its free list %3 %2").arg(m_sir.freeBlocks).arg(free.size())
                         .arg(why.isEmpty() ? "holds" : "holds, as far as it can be followed,");
@@ -502,7 +503,8 @@ dw::fs::Report Fs::check() const {
     }
     if (!orphans.isEmpty()) {
         QStringList some;
-        for (int n : orphans.mid(0, 8)) some << QString::number(n);
+        const auto first = orphans.mid(0, 8);
+        for (int n : first) some << QString::number(n);
         r.warnings << QString("%1 fdn%2 in use but in no directory (%3%4)").arg(orphans.size()).arg(orphans.size() == 1 ? " is" : "s are")
                           .arg(some.join(", ")).arg(orphans.size() > 8 ? ", ..." : "");
     }

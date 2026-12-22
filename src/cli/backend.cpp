@@ -142,7 +142,8 @@ OpenOutcome Backend::open(const QString &path, const OpenOptions &o) {
 
 QJsonArray Backend::formats() const {
     QJsonArray a;
-    for (const dw::fs::Preset &p : Flex::presets()) {
+    const auto presets = Flex::presets();
+    for (const dw::fs::Preset &p : presets) {
         QJsonObject o;
         o["id"] = p.id;
         o["name"] = p.name;
@@ -185,7 +186,7 @@ bool Backend::readHost(const QStringList &paths, const PutOptions &, QVector<dw:
     QVector<dw::xfer::HostReadError> errors;
     const QVector<dw::TransferItem> got = dw::xfer::readHost(paths, Flex::hostRead(), &errors);
     QVector<dw::xfer::HostReadError> reading, tooLarge;
-    for (const dw::xfer::HostReadError &e : errors) (e.kind == dw::xfer::HostReadError::TooLarge ? tooLarge : reading) << e;
+    for (const dw::xfer::HostReadError &e : std::as_const(errors)) (e.kind == dw::xfer::HostReadError::TooLarge ? tooLarge : reading) << e;
     if (hostReadFailed(reading, err, exit)) return false;
     if (!tooLarge.isEmpty()) { *err = tooLarge.first().path + ": too large for a FLEX disc"; *exit = ExitFailed; return false; }
     *items += got;
