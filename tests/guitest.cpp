@@ -28,7 +28,9 @@
 #include <QDir>
 #include <QDragMoveEvent>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QMenuBar>
 #include <QMimeData>
 #include <QPushButton>
@@ -90,6 +92,16 @@ static QTreeWidgetItem *rowNamed(QTreeWidget *t, const QString &name) {
     QTreeWidgetItem *root = t->topLevelItem(0);
     for (int i = 0; root && i < root->childCount(); ++i) if (root->child(i)->text(0) == name) return root->child(i);
     return nullptr;
+}
+
+// Answers the next folder question with dir.
+static void chooseFolder(const QString &dir) {
+    QTimer::singleShot(50, qApp, [dir] {
+        auto *f = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (!f) return;
+        f->findChild<QLineEdit *>("fileNameEdit")->setText(dir);
+        QMetaObject::invokeMethod(f, "accept");
+    });
 }
 
 int main(int argc, char **argv) {
@@ -609,6 +621,16 @@ int main(int argc, char **argv) {
         if (rd) {
             choose(uw, rd);
             CHECK(und->isEnabled() && !uw->action(Act::Delete)->isEnabled(), "chosen: Undelete enabled, Delete not");
+            QTemporaryDir td;              // Extract: that file alone, the disc unchanged (deliberate change 25)
+            chooseFolder(td.path());
+            CHECK(uw->action(Act::Extract)->isEnabled(), "Extract enabled");
+            uw->action(Act::Extract)->trigger();
+            QApplication::processEvents();
+            const QStringList files = QDir(td.path()).entryList(QDir::Files);
+            QFile f(td.path() + "/_eadme.txt");
+            CHECK(files == QStringList("_eadme.txt") && f.open(QIODevice::ReadOnly) && f.readAll() == readme &&
+                      !uw->document()->dirty() && deletedRows(uw).size() == 3,
+                  "Extract: the deleted file and no other, its bytes: " + files.join(","));
             und->trigger();                // autoAnswer: the ? becomes X
             QApplication::processEvents();
             CHECK(v->read(dw::fs::Path({"XEADME.TXT"}), &got, &err) && got == readme && uw->document()->dirty() && v->check().ok(),
@@ -661,6 +683,9 @@ int main(int argc, char **argv) {
         if (!rows.isEmpty()) {
             const dw::device::Container::Snapshot snap = fw->document()->disc().container()->snapshot();
             choose(fw, rows[0]);
+            fw->action(Act::Extract)->trigger();
+            CHECK(fw->statusBar()->currentMessage().contains("readme can't be extracted: UniFLEX keeps nothing"),
+                  "Extract says why it can't: " + fw->statusBar()->currentMessage());
             fw->action(Act::Undelete)->trigger();
             QApplication::processEvents();
             CHECK(fw->document()->disc().container()->snapshot() == snap, "Undelete refuses it, nothing changed");
