@@ -89,7 +89,8 @@ Record gives opens read-only too.
   the context menu, or the map's button on a deleted file's sector) puts one back while its chain is still whole on
   the free chain: FLEX lost the name's first letter, so you give it. A file any of whose sectors FLEX has used again
   is refused, naming the sector; nothing is half-restored. Like every change, it is made when you save, and Revert
-  undoes it.
+  undoes it. To look at a deleted file first, choose it by itself and use **Extract**: it is copied out, and the disc
+  isn't changed.
 
 ## UniFLEX discs
 A UniFLEX disc opens as a tree of folders. The columns show each file's access (`rwxr-x`: the owner's read, write
