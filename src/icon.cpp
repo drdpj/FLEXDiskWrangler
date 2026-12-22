@@ -64,10 +64,3 @@ QImage floppyIconImage(int size) {
     p.drawRoundedRect(QRectF(45.5, 69, 9, 23), 4.5, 4.5);
     return img;
 }
-
-QIcon appIcon() {
-    QIcon ic;
-    const int sizes[] = {16, 20, 24, 32, 48, 64, 128, 256};
-    for (int s : sizes) ic.addPixmap(QPixmap::fromImage(floppyIconImage(s)));
-    return ic;
-}

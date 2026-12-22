@@ -18,8 +18,6 @@
 // icon.h - the program's icon, drawn with QPainter (the PNGs in icons/ are made from it).
 #pragma once
 
-#include <QIcon>
 #include <QImage>
 
 QImage floppyIconImage(int size);
-QIcon appIcon();

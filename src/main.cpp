@@ -30,6 +30,6 @@
 int main(int argc, char *argv[]) {
     dw::ui::beforeApplication("flexdiskwrangler");
     QApplication app(argc, argv);
-    dw::ui::setUpApplication("flexdiskwrangler", APP_VERSION, appIcon());
+    dw::ui::setUpApplication("flexdiskwrangler", APP_VERSION, dw::ui::drawnIcon(floppyIconImage));
     return dw::ui::runWindows<MainWindow>(app, argc, argv);
 }
