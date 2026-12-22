@@ -122,7 +122,6 @@ public:
     // The tracks the disc map draws a raw UniFLEX file of `blocks` blocks in (it is opened as one block a track).
     static dw::device::RawLayout uniflexMapLayout(const UniFlex::Sir &s, qint64 blocks);
     bool writableGeometry() const { return m_exact; }
-    bool checkOk() const { return m_checkOk; }                       // the disc's check found no errors when it opened
     static const char *const GeometryText;       // why a disc whose file isn't its geometry's size can't be written
     QString geometryWhy() const;                 // that, or for a disc in an ImageDisk, DSK or TeleDisk file its own words
     static const char *const TeleDiskText;       // why a disc in a TeleDisk file can't be written
