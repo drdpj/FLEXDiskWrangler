@@ -30,21 +30,21 @@ QImage floppyIconImage(int size) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.scale(size / 100.0, size / 100.0);
     p.setPen(Qt::NoPen);
-    const QColor liner("#4a4a52"), dark("#141418");
+    const QColor liner(0x4a4a52), dark(0x141418);
 
     QPainterPath sleeve;
     sleeve.addRoundedRect(QRectF(5, 5, 90, 90), 2.5, 2.5);
     QPainterPath notch;
     notch.addRect(QRectF(91.5, 20, 3.6, 8));
-    p.setBrush(QColor("#26262c"));
+    p.setBrush(QColor(0x26262c));
     p.drawPath(sleeve.subtracted(notch));
 
     // label
-    p.setBrush(QColor("#f4f1e8"));
+    p.setBrush(QColor(0xf4f1e8));
     p.drawRoundedRect(QRectF(12, 10, 56, 19), 1.6, 1.6);
-    p.setBrush(QColor("#d8762a"));
+    p.setBrush(QColor(0xd8762a));
     p.drawRect(QRectF(12, 10, 56, 5.5));
-    p.setBrush(QColor("#8c8779"));
+    p.setBrush(QColor(0x8c8779));
     p.drawRect(QRectF(16, 19.5, 40, 1.5));
     p.drawRect(QRectF(16, 24, 30, 1.5));
 
@@ -52,7 +52,7 @@ QImage floppyIconImage(int size) {
     const QPointF c(50, 52);
     p.setBrush(liner);
     p.drawEllipse(c, 12.5, 12.5);
-    p.setBrush(QColor("#8a7c6a"));                       // the hub ring
+    p.setBrush(QColor(0x8a7c6a));                       // the hub ring
     p.drawEllipse(c, 10.5, 10.5);
     p.setBrush(dark);
     p.drawEllipse(c, 6.5, 6.5);
