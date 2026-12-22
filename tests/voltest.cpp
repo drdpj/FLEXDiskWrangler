@@ -593,6 +593,10 @@ static QByteArray staged(const UniFlex::Fs &fs) {
 
 // Every kind of change on a copy of uf-basic.dsk, each in a transaction: the disc checks clean afterwards and a reload
 // gives exactly the state left; a refused change leaves the staged disc and the state as they were; then the save.
+// The clock but for uniflexChanges': fixed, as a new file has the day's date and discs changed one after the other are
+// compared (midnight between them made them differ).
+static void fixClock() { dw::setNow(QDateTime(QDate(2026, 1, 2), QTime(3, 4, 5))); }
+
 static void uniflexChanges(Flex::OpenedDisc &od, const QString &path) {
     using namespace UniFlex;
     dw::fs::Disc &disc = od.disc();
@@ -665,7 +669,7 @@ static void uniflexChanges(Flex::OpenedDisc &od, const QString &path) {
     CHECK(od.save(false, &err), "saved: " + err);
     Flex::OpenedDisc again;
     CHECK(openUniflex(path, &again, &err) && describe(*again.uniflex()) == state && again.disc().volume(0)->check().ok(), "the saved disc reads the same: " + err);
-    dw::setNow(QDateTime());
+    fixClock();
 }
 
 static void uniflexBasic(const QString &dir, const QString &work) {
@@ -1005,6 +1009,7 @@ static void undelete(const QString &dir, const QString &work) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    fixClock();
     if (argc < 2) { fprintf(stderr, "usage: voltest <dir made by flex_check.py make and uniflex_check.py make> [<sample discs> [<UniFLEX samples>]]\n"); return 2; }
     const QString dir = QString::fromLocal8Bit(argv[1]);
     const QString work = QDir::temp().filePath("flexvoltest");
