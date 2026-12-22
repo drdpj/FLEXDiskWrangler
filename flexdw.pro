@@ -19,7 +19,7 @@ unix:!macx {
 }
 SOURCES += src/cli/main.cpp src/cli/backend.cpp src/flexdisk.cpp src/flexvolume.cpp src/uniflexfs.cpp src/uniflexvolume.cpp src/uniflexwrite.cpp src/hostpolicy.cpp
 HEADERS += src/cli/backend.h src/flexdisk.h src/flexvolume.h src/uniflexfs.h src/uniflexvolume.h src/uniflexwrite.h src/hostpolicy.h
-!exists(core/diskwrangler/cli/commands.cpp): error("core/ is empty or too old: run 'git submodule update --init'")
+!exists(core/diskwrangler/cli/cli.h): error("core/ is empty or too old: run 'git submodule update --init'")
 INCLUDEPATH += core
 include(core/diskwrangler-cli.pri)
 include(version.pri)
