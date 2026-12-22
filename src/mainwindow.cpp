@@ -385,7 +385,7 @@ void MainWindow::decorateRow(QTreeWidgetItem *it, int, const dw::fs::Path &, con
     if (e->modified.isValid()) it->setText(5, e->modified.date().toString("yyyy-MM-dd"));
     if (!e->problem.isEmpty()) {
         it->setToolTip(0, e->problem);
-        it->setForeground(0, QColor("#b00000"));
+        it->setForeground(0, QColor(0xb00000));
     }
 }
 
@@ -997,7 +997,7 @@ void MainWindow::decorateUniflexRow(QTreeWidgetItem *it, const dw::fs::Entry &e)
     if (e.modified.isValid()) it->setText(5, e.modified.toLocalTime().toString("yyyy-MM-dd hh:mm"));
     if (!e.problem.isEmpty()) {
         it->setToolTip(0, e.problem);
-        it->setForeground(0, QColor("#b00000"));
+        it->setForeground(0, QColor(0xb00000));
     }
 }
 
@@ -1026,8 +1026,8 @@ bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *e
             for (qint64 b : std::as_const(data)) if (!b) ++holes;
             l << QString("<b>Size:</b> %1 bytes").arg(f->size) +
                      (ok ? QString(", %1 block%2%3%4").arg(data.size() - holes).arg(data.size() - holes == 1 ? "" : "s")
-                               .arg(indirect.isEmpty() ? QString() : QString(" and %1 indirect").arg(indirect.size()))
-                               .arg(holes ? QString(" (%1 never written)").arg(holes) : QString())
+                               .arg(indirect.isEmpty() ? QString() : QString(" and %1 indirect").arg(indirect.size()),
+                                    holes ? QString(" (%1 never written)").arg(holes) : QString())
                          : QString());
         }
         l << QString("<b>Links:</b> %1; <b>fdn:</b> %2").arg(f->links).arg(f->number);
@@ -1142,7 +1142,7 @@ void MainWindow::uniflexInfo() {
              .arg(s.lastBlock).arg(s.fdnBlocks).arg(s.fdnCount()).arg(s.firstDataBlock());
     l << (s.swapSize ? QString("<b>Swap space:</b> %1 blocks from block %2").arg(s.swapSize).arg(s.swapStart) : QString("<b>Swap space:</b> none"));
     l << QString("<b>Disc:</b> %1").arg(s.winchester() ? QString("a Winchester") : QString("%1 density, %2 sided")
-                                                      .arg(s.density ? "double" : "single").arg(s.sides ? "double" : "single"));
+                                                      .arg(s.density ? "double" : "single", s.sides ? "double" : "single"));
     l << QString("<b>Made:</b> %1; <b>last updated:</b> %2").arg(when(s.created), when(s.updated));
     l << QString("<b>Free:</b> %1 blocks, %2 fdns").arg(s.freeBlocks).arg(s.freeFdns);
     l << QString("<b>Files:</b> %1 files in %2 directories").arg(fs.fileCount()).arg(fs.dirCount() + 1);
