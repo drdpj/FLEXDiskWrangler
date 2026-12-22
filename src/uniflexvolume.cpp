@@ -327,7 +327,9 @@ QVector<dw::fs::Candidate> UniFlexProbe::probe(const dw::fs::ProbeContext &ctx) 
     const qint64 blocks = size / BlockSize, want = r.sir.imageBlocks();
     r.exact = size % BlockSize == 0 && blocks == want;
     const QString name = !r.sir.packNameText().isEmpty() ? r.sir.packNameText() : r.sir.fsNameText();
-    c.description = QString("UniFLEX disc%1, %2 blocks").arg(name.isEmpty() ? QString() : " " + name).arg(r.sir.volumeBlocks()) + Flex::containerPhrase(ctx.container->kind());
+    c.description = QString("UniFLEX disc%1, %2 blocks")
+                        .arg(name.isEmpty() ? QString() : " " + name, QString::number(r.sir.volumeBlocks())) +
+                    Flex::containerPhrase(ctx.container->kind());
     c.tier = !dot ? dw::fs::Tier::Possible : r.exact ? dw::fs::Tier::Certain : blocks >= r.sir.volumeBlocks() ? dw::fs::Tier::Likely : dw::fs::Tier::Possible;
     c.evidence << QString("block 1 is a UniFLEX SIR: %1 fdn blocks, a volume of %2 blocks").arg(r.sir.fdnBlocks).arg(r.sir.volumeBlocks())
                << (dot ? QString("fdn 1 is the root directory") : QString("fdn 1 is a directory"));

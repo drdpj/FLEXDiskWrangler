@@ -587,7 +587,8 @@ void MainWindow::discInfo() {
     if (d.shortTrack0())
         l << QString("<b>Track 0:</b> %1 sectors, %2 (a double-density disc's single-density track 0)").arg(d.track0Sectors())
                  .arg(m_doc.container().kind() == dw::device::Kind::Raw ? "stored at its own size" : "fewer than the other tracks");
-    l << QString("<b>Volume:</b> \"%1\", number %2").arg(s.labelText().toHtmlEscaped()).arg(s.volumeNumber);
+    l << QString("<b>Volume:</b> \"%1\", number %2")
+             .arg(s.labelText().toHtmlEscaped(), QString::number(s.volumeNumber));
     l << QString("<b>Made:</b> %1").arg(s.date().isValid() ? s.date().toString("d MMMM yyyy") : QString("no date"));
     l << QString("<b>Free:</b> %1 sectors, the free chain from %2 to %3").arg(s.freeCount).arg(s.firstFree.toString(), s.lastFree.toString());
     l << QString("<b>Directory:</b> %1 sectors, %2 files, %3 deleted entries, %4 free slots")
@@ -1137,7 +1138,8 @@ void MainWindow::uniflexInfo() {
     QStringList l;
     l << "<h3>" + QFileInfo(m_doc.path()).fileName().toHtmlEscaped() + "</h3>";
     l << containerLine(m_doc.container()) + QString(" (%1 blocks of 512)").arg(fs.imageBlocks());
-    l << QString("<b>Pack name:</b> %1; <b>file system:</b> %2, number %3").arg(name(s.packNameText()), name(s.fsNameText())).arg(s.number);
+    l << QString("<b>Pack name:</b> %1; <b>file system:</b> %2, number %3")
+             .arg(name(s.packNameText()), name(s.fsNameText()), QString::number(s.number));
     l << QString("<b>Volume:</b> blocks 0-%1: the boot block, the SIR, %2 blocks of fdns (%3 fdns), then the files from block %4")
              .arg(s.lastBlock).arg(s.fdnBlocks).arg(s.fdnCount()).arg(s.firstDataBlock());
     l << (s.swapSize ? QString("<b>Swap space:</b> %1 blocks from block %2").arg(s.swapSize).arg(s.swapStart) : QString("<b>Swap space:</b> none"));

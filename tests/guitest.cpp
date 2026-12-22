@@ -36,6 +36,8 @@
 #include <QTemporaryDir>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextBrowser>
+#include <QTimer>
 #include <QTimeZone>
 #include <QTreeWidget>
 #include <cstdio>
@@ -679,6 +681,30 @@ int main(int argc, char **argv) {
     CHECK(one && one->toolTip(0).contains("its chain ends"), "the broken file says why: " + (one ? one->toolTip(0) : QString()));
     delete w2;
     delete w;
+
+    printf("Disc information: a volume name holding %%1 and %%2 is shown as it is\n");
+    for (const QString preset : {"flex-40x10", "uniflex-ss-sd"}) {
+        MainWindow p;
+        CHECK(p.newImage(work.path() + "/percent.dsk", preset, "V%1%2", 7, QString(), &err), preset + ": " + err);
+        QString text;
+        QTimer t;
+        QObject::connect(&t, &QTimer::timeout, [&] {
+            QWidget *dialog = QApplication::activeModalWidget();
+            if (!dialog) return;
+            if (auto *shown = dialog->findChild<QTextBrowser *>()) text = shown->toPlainText();
+            dialog->close();
+        });
+        t.start(50);
+        dw::ui::DiscWindow::autoAnswer = false;
+        QMetaObject::invokeMethod(&p, "discInfo");
+        dw::ui::DiscWindow::autoAnswer = true;
+        t.stop();
+        const bool uniflex = preset.startsWith("uniflex");
+        CHECK(text.contains(uniflex ? "Pack name: \"V%1%2\"; file system: none, number 7"
+                                    : "Volume: \"V%1%2\", number 7"),
+              preset + ": " + text);
+        QFile::remove(work.path() + "/percent.dsk");
+    }
     printf(fails ? "%d FAILED\n" : "ALL OK\n", fails);
     return fails ? 1 : 0;
 }

@@ -1,0 +1,35 @@
+{
+    "changes": [
+    ],
+    "command": "check",
+    "dryRun": false,
+    "error": {
+        "code": 4,
+        "kind": "check",
+        "message": "4 error(s) found",
+        "path": null
+    },
+    "exit": 4,
+    "image": "img_u.dsk",
+    "ok": false,
+    "result": {
+        "errors": [
+            "/d%1%4: its . names fdn 1, not itself (52)",
+            "/d%1%4: its .. names fdn 51, not its parent (1)",
+            "/d%1%4: its link count is 2, but 1 directory entry names it",
+            "/d%1%4/ONE.TXT: its link count is 5, but 2 directory entries name it"
+        ],
+        "info": [
+            "2 files and 2 directories; 592 of 616 blocks free; 140 of 144 fdns free"
+        ],
+        "warnings": [
+            "/d%1%4/ONE.TXT: its block map holds 1 block after the end of its size"
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}

@@ -269,7 +269,8 @@ dw::fs::Report Disk::check() const {
             if (!readSector(c[i], &b, &e)) break;
             const int want = i < f.mapSectors() ? 0 : i - f.mapSectors() + 1;
             if (u16(b, 2) != want) {
-                r.warnings << QString("%1: sector %2 has record number %3, not %4").arg(f.name, c[i].toString()).arg(u16(b, 2)).arg(want);
+                r.warnings << QString("%1: sector %2 has record number %3, not %4")
+                                  .arg(f.name, c[i].toString(), QString::number(u16(b, 2)), QString::number(want));
                 break;
             }
         }
@@ -293,7 +294,10 @@ dw::fs::Report Disk::check() const {
             }
         }
         if (f.month || f.day || f.year) {
-            if (!f.date().isValid()) r.warnings << QString("%1: its date %2-%3-%4 is not a date").arg(f.name).arg(f.month).arg(f.day).arg(f.year);
+            if (!f.date().isValid())
+                r.warnings << QString("%1: its date %2-%3-%4 is not a date")
+                                  .arg(f.name, QString::number(f.month), QString::number(f.day),
+                                       QString::number(f.year));
         }
     }
 
@@ -649,8 +653,9 @@ bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, b
     }
     const bool grow = slotIndex < 0;
     if (n + (grow ? 1 : 0) > m_sir.freeCount) {
-        *err = QString("there isn't room for %1: it needs %2 sector%3%4, and %5 %6 free").arg(name).arg(n).arg(n == 1 ? "" : "s")
-                   .arg(grow ? " and one more for the directory" : "").arg(m_sir.freeCount).arg(m_sir.freeCount == 1 ? "is" : "are");
+        *err = QString("there isn't room for %1: it needs %2 sector%3%4, and %5 %6 free")
+                   .arg(name, QString::number(n), n == 1 ? "" : "s", grow ? " and one more for the directory" : "",
+                        QString::number(m_sir.freeCount), m_sir.freeCount == 1 ? "is" : "are");
         return false;
     }
     if (n > 0xFFFF) { *err = name + " is too large for a FLEX file"; return false; }
@@ -693,7 +698,7 @@ bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, b
         runs << mapRun(start, count);
         if (runs.size() > MaxMapRuns) {
             *err = QString("%1 can't be a random file here: its sectors would lie in %2 separate runs, and FLEX's map holds %3")
-                       .arg(name).arg(runs.size()).arg(MaxMapRuns);
+                       .arg(name, QString::number(runs.size()), QString::number(MaxMapRuns));
             return false;
         }
     }

@@ -240,7 +240,7 @@ QVector<dw::fs::Deleted> FlexVolume::deleted() const {
         dw::fs::Deleted d;
         d.name = f.name;
         const int n = ++seen[f.name];
-        d.text = n == 1 ? f.name : QString("%1 (%2)").arg(f.name).arg(n);
+        d.text = n == 1 ? f.name : QString("%1 (%2)").arg(f.name, QString::number(n));
         d.owner = Path({f.name});
         d.key = QString("%1/%2:%3:%4").arg(f.dirSector.t).arg(f.dirSector.s).arg(f.index).arg(QString::fromLatin1(f.entry.toHex()));
         const int count = int(quint8(f.entry[17])) << 8 | quint8(f.entry[18]);
@@ -820,8 +820,10 @@ QVector<dw::fs::Candidate> FlexProbe::probe(const dw::fs::ProbeContext &ctx) con
     c.fsId = "flex";
     c.name = "FLEX";
     const QString label = r.sir.labelText();
-    c.description = QString("FLEX disc%1, %2 tracks of %3 sectors").arg(label.isEmpty() ? QString() : " " + label)
-                        .arg(r.sir.lastTrack + 1).arg(r.sir.sectors) + (r.track0 ? QString(" (track 0: %1)").arg(r.track0) : QString()) +
+    c.description = QString("FLEX disc%1, %2 tracks of %3 sectors")
+                        .arg(label.isEmpty() ? QString() : " " + label,
+                             QString::number(r.sir.lastTrack + 1), QString::number(r.sir.sectors)) +
+                    (r.track0 ? QString(" (track 0: %1)").arg(r.track0) : QString()) +
                     containerPhrase(ctx.container->kind());
     c.tier = r.exact ? dw::fs::Tier::Certain : dw::fs::Tier::Possible;
     c.evidence << QString("the SIR describes %1 tracks of %2 sectors").arg(r.sir.lastTrack + 1).arg(r.sir.sectors);
@@ -860,7 +862,9 @@ QVector<dw::fs::Candidate> OtherSystemsProbe::probe(const dw::fs::ProbeContext &
         dw::fs::Candidate c;
         c.fsId = "os9";
         c.name = "OS-9";
-        c.description = QString("an OS-9 disc%1 (%2 sectors)").arg(vol.trimmed().isEmpty() ? QString() : " \"" + vol.trimmed() + "\"").arg(tot);
+        c.description = QString("an OS-9 disc%1 (%2 sectors)")
+                            .arg(vol.trimmed().isEmpty() ? QString() : " \"" + vol.trimmed() + "\"",
+                                 QString::number(tot));
         c.tier = dw::fs::Tier::Likely;
         c.supported = false;
         c.evidence << "its first sector is an OS-9 identification sector";

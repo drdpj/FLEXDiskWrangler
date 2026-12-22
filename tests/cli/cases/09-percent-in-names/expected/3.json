@@ -1,0 +1,42 @@
+{
+    "changes": [
+    ],
+    "command": "ls",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img.dsk",
+    "ok": true,
+    "result": {
+        "entries": [
+            {
+                "ask": [
+                    "name"
+                ],
+                "modified": "2026-12-22T00:00:00",
+                "name": "?%1%2.TXT",
+                "path": "?%1%2.TXT",
+                "restorable": true,
+                "size": 252,
+                "sizeExact": false
+            },
+            {
+                "ask": [
+                    "name"
+                ],
+                "modified": "2026-12-22T00:00:00",
+                "name": "?%1%2.TXT",
+                "path": "?%1%2.TXT (2)",
+                "restorable": true,
+                "size": 252,
+                "sizeExact": false
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

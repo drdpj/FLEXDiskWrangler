@@ -1,0 +1,46 @@
+#!/bin/bash
+# Names holding %1 to %9 (core v1.13.2, deliberate change 23): each message must show them as they are.
+mkdir -p host
+printf 'one' > host/ONE.TXT; printf 'two' > host/TWO.TXT; printf 'three' > host/THREE.TXT
+"$TOOL" new img.dsk --format=flex-40x10 '--title=L%1%2' --quiet
+"$TOOL" put img.dsk host/ONE.TXT host/TWO.TXT host/THREE.TXT / --quiet
+"$TOOL" rm img.dsk TWO.TXT THREE.TXT --quiet
+"$TOOL" new img_u.dsk --format=uniflex-ss-sd '--title=P%1%2' --quiet
+"$TOOL" mkdir img_u.dsk '/d%1%4' --quiet
+"$TOOL" put img_u.dsk host/ONE.TXT '/d%1%4' --quiet
+python3 -I "$TESTS/flex_check.py" make syn > /dev/null
+python3 -I - "$TESTS" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import uniflex_check as uf
+# the FLEX disc (10 sectors to a track): ONE.TXT renamed A%1%2.TXT, with a date that isn't one and a wrong record
+# number in its sector; the two deleted files given one name. A directory entry is 24 bytes
+d = bytearray(open("img.dsk", "rb").read())
+def entry(name, ext, new):
+    i = d.find(name.ljust(8, b"\0") + ext)
+    assert i > 0, name
+    d[i:i + 8] = new.ljust(8, b"\0")
+    return i
+i = entry(b"ONE", b"TXT", b"A%1%2")
+d[i + 21:i + 24] = bytes([13, 45, 99])
+at = (d[i + 13] * 10 + d[i + 14] - 1) * 256
+d[at + 2:at + 4] = bytes([0, 7])
+entry(b"\xffWO", b"TXT", b"\xff%1%2")
+entry(b"\xffHREE", b"TXT", b"\xff%1%2")
+open("img.dsk", "wb").write(d)
+# the UniFLEX disc: d%1%4's . and .. name other fdns, and its file has a wrong link count and a block after its size
+k = uf.Kernel(open("img_u.dsk", "rb").read(), 0)
+_, _, n = k.lookup("/d%1%4")
+_, _, f = k.lookup("/d%1%4/ONE.TXT")
+b = k.fdn(n).map[0] * uf.BLOCK
+k.d[b:b + 2] = (1).to_bytes(2, "big")
+k.d[b + 16:b + 18] = f.to_bytes(2, "big")
+spare = k.aldb()
+k.put(f, links=5, map=[k.fdn(f).map[0], spare] + [0] * 11)
+open("img_u.dsk", "wb").write(k.d)
+# an OS-9 disc of that name
+d = bytearray(open("syn/os9.dsk", "rb").read())
+d[0x1f:0x24] = b"S%1%" + bytes([ord("2") | 0x80])
+open("img_o.dsk", "wb").write(d)
+PY
+rm -r syn

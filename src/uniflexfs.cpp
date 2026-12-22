@@ -245,12 +245,16 @@ bool Fs::reload(QString *err) {
         for (const auto &e : std::as_const(entries)) {
             if (e.first <= m_fdns.size()) m_refs[e.first - 1]++;
             if (e.second == ".") {
-                if (e.first != f->number) m_treeErrors << QString("%1: its . names fdn %2, not itself (%3)").arg(path(at)).arg(e.first).arg(f->number);
+                if (e.first != f->number)
+                    m_treeErrors << QString("%1: its . names fdn %2, not itself (%3)")
+                                        .arg(path(at), QString::number(e.first), QString::number(f->number));
                 dot = true;
                 continue;
             }
             if (e.second == "..") {
-                if (e.first != parentFdn) m_treeErrors << QString("%1: its .. names fdn %2, not its parent (%3)").arg(path(at)).arg(e.first).arg(parentFdn);
+                if (e.first != parentFdn)
+                    m_treeErrors << QString("%1: its .. names fdn %2, not its parent (%3)")
+                                        .arg(path(at), QString::number(e.first), QString::number(parentFdn));
                 dotdot = true;
                 continue;
             }
@@ -464,8 +468,10 @@ dw::fs::Report Fs::check() const {
         if (!f || !f->busy() || !f->knownType() || reached.contains(n.fdn)) continue;
         reached.insert(n.fdn);
         if (m_refs[n.fdn - 1] != f->links)
-            r.errors << QString("%1: its link count is %2, but %3 directory entr%4 name%5 it").arg(i == 0 ? QString("/") : path(i)).arg(f->links)
-                            .arg(m_refs[n.fdn - 1]).arg(m_refs[n.fdn - 1] == 1 ? "y" : "ies").arg(m_refs[n.fdn - 1] == 1 ? "s" : "");
+            r.errors << QString("%1: its link count is %2, but %3 directory entr%4 name%5 it")
+                            .arg(i == 0 ? QString("/") : path(i), QString::number(f->links),
+                                 QString::number(m_refs[n.fdn - 1]), m_refs[n.fdn - 1] == 1 ? "y" : "ies",
+                                 m_refs[n.fdn - 1] == 1 ? "s" : "");
         QVector<qint64> data, indirect, beyond;
         QString why;
         if (!blocksOf(*f, &data, &indirect, &beyond, &why)) continue;              // the node's problem says so
@@ -474,7 +480,8 @@ dw::fs::Report Fs::check() const {
         for (qint64 b : std::as_const(indirect)) own(b, who + " (an indirect block)");
         for (qint64 b : std::as_const(beyond)) own(b, who);
         if (!beyond.isEmpty())
-            r.warnings << QString("%1: its block map holds %2 block%3 after the end of its size").arg(who).arg(beyond.size()).arg(beyond.size() == 1 ? "" : "s");
+            r.warnings << QString("%1: its block map holds %2 block%3 after the end of its size")
+                              .arg(who, QString::number(beyond.size()), beyond.size() == 1 ? "" : "s");
     }
 
     // the free list

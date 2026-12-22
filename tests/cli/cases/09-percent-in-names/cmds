@@ -1,0 +1,6 @@
+$TOOL info img.dsk --json
+$TOOL check img.dsk --json
+$TOOL ls img.dsk --deleted --json
+$TOOL info img_u.dsk --json
+$TOOL check img_u.dsk --json
+$TOOL info img_o.dsk --json

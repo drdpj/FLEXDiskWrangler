@@ -1,0 +1,257 @@
+{
+    "changes": [
+    ],
+    "command": "info",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_u.dsk",
+    "ok": true,
+    "result": {
+        "app": {
+            "created": "2000-01-01T00:00:00+00:00",
+            "density": 0,
+            "directories": 2,
+            "exactSize": true,
+            "fdnBlocks": 18,
+            "fdns": 144,
+            "files": 2,
+            "freeBlocks": 592,
+            "freeFdns": 140,
+            "fsName": "",
+            "fsNumber": 0,
+            "imageBlocks": 616,
+            "packName": "P%1%2",
+            "sides": 0,
+            "swapBlocks": 0,
+            "swapStart": 0,
+            "updated": "2000-01-01T00:00:00+00:00",
+            "volumeBlocks": 616,
+            "winchester": false
+        },
+        "candidates": [
+            {
+                "description": "UniFLEX disc P%1%2, 616 blocks",
+                "evidence": [
+                    "block 1 is a UniFLEX SIR: 18 fdn blocks, a volume of 616 blocks",
+                    "fdn 1 is the root directory",
+                    "which is exactly the file's size"
+                ],
+                "fsId": "uniflex",
+                "name": "UniFLEX",
+                "notes": [
+                ],
+                "probe": "uniflex",
+                "safeToWrite": true,
+                "supported": true,
+                "tier": "certain"
+            }
+        ],
+        "chosen": {
+            "description": "UniFLEX disc P%1%2, 616 blocks",
+            "evidence": [
+                "block 1 is a UniFLEX SIR: 18 fdn blocks, a volume of 616 blocks",
+                "fdn 1 is the root directory",
+                "which is exactly the file's size"
+            ],
+            "fsId": "uniflex",
+            "name": "UniFLEX",
+            "notes": [
+            ],
+            "probe": "uniflex",
+            "safeToWrite": true,
+            "supported": true,
+            "tier": "certain"
+        },
+        "container": {
+            "kind": "raw",
+            "name": "raw sector image",
+            "readOnly": false,
+            "size": 315392
+        },
+        "owner": null,
+        "verdict": "open",
+        "volumes": [
+            {
+                "caps": {
+                    "contiguousOnly": false,
+                    "dates": true,
+                    "dirs": true,
+                    "maxEntriesPerDir": -1,
+                    "namespaces": false,
+                    "rename": true,
+                    "renameAcrossDirs": true,
+                    "settableDates": false,
+                    "title": true
+                },
+                "fileAttrSpecs": [
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "ownerRead",
+                        "label": "Owner read",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "ownerWrite",
+                        "label": "Owner write",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "ownerExecute",
+                        "label": "Owner execute",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "othersRead",
+                        "label": "Others read",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "othersWrite",
+                        "label": "Others write",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "othersExecute",
+                        "label": "Others execute",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "setUserId",
+                        "label": "Set user id on execution",
+                        "type": "bool"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": true,
+                        "key": "owner",
+                        "label": "Owner",
+                        "type": "int"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": false,
+                        "key": "links",
+                        "label": "Links",
+                        "type": "int"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": false,
+                        "key": "fdn",
+                        "label": "Fdn",
+                        "type": "int"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": true,
+                        "editable": false,
+                        "key": "type",
+                        "label": "Type",
+                        "type": "text"
+                    }
+                ],
+                "fsId": "uniflex",
+                "info": {
+                    "entriesFree": -1,
+                    "free": 303104,
+                    "largestFree": -1,
+                    "title": "P%1%2",
+                    "total": 305152
+                },
+                "label": "UniFLEX",
+                "readOnly": false,
+                "readOnlyWhy": null,
+                "vol": "uniflex",
+                "volumeAttrSpecs": [
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": false,
+                        "editable": true,
+                        "key": "label",
+                        "label": "Pack name",
+                        "type": "text"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": false,
+                        "editable": true,
+                        "key": "fsName",
+                        "label": "File system name",
+                        "type": "text"
+                    },
+                    {
+                        "bits": 32,
+                        "choices": [
+                        ],
+                        "dirs": false,
+                        "editable": true,
+                        "key": "number",
+                        "label": "File system number",
+                        "type": "int"
+                    }
+                ],
+                "volumeAttrs": {
+                    "fsName": "",
+                    "label": "P%1%2",
+                    "number": 0
+                }
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}
