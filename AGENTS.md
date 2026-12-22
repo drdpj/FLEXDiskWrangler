@@ -85,6 +85,9 @@ Linux packages on every push; a release on a `v*` tag, with a Windows installer,
 core's `ci/installer.iss` since v1.1.1). The details for people are in `core/docs/building.md`; a 32-bit Windows 7
 build (not tried yet) in `core/docs/building-windows-32bit.md`.
 
+* **Code checks.** `bash core/ci/lint.sh` (the workflow's `lint` job): no compiler warnings, nothing from clazy level 1, and
+  the functions over 100 lines listed. A hint that doesn't fit is silenced on its line, with the reason.
+
 ## Test
 ```
 tests/run_all.sh <build dir> [<the sample FLEX discs' folder> [<the UniFLEX sample discs' folder>]]
