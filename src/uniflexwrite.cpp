@@ -621,73 +621,110 @@ bool Writer::setNames(const QByteArray &fsName, const QByteArray &packName, int 
 
 // ------------------------------------------------------------------------------------------------ a new disc
 
-QByteArray formatDisc(int cylinders, int heads, int sectors, quint8 density, quint8 sides, const QByteArray &fsName,
-                      const QByteArray &packName, int number, quint32 now) {
-    const qint64 vol = qint64(cylinders) * heads * sectors;          // volbc: every block, as no swap space is kept
-    const int fdnBlocks = int(vol / 33);                              // fdnbc: format's default, 3% (100/3) of the disc
+namespace {
+// A new disc's bytes, laid out by the steps of TSC's format, each function named for the routine it follows.
+class NewDisc {
+public:
+    NewDisc(qint64 blocks, quint32 when)
+        : d(int(blocks * BlockSize), '\0'), vol(blocks), now(when), fdnBlocks(int(blocks / 33)) {}
+    void mksir(quint8 density, quint8 sides, const QByteArray &fsName, const QByteArray &packName, int number);
+    void mkrfdn();
+    void mkrtf();
+    void mkfree();
+    QByteArray d;
+
+private:
+    static qint64 at(qint64 block) { return block * BlockSize; }
+    void p2(qint64 off, int v) { put(off, 2, quint32(v)); }
+    void p3(qint64 off, qint64 v) { put(off, 3, quint32(v)); }
+    void p4(qint64 off, quint32 v) { put(off, 4, v); }
+    void put(qint64 off, int bytes, quint32 v) {                      // most significant byte first
+        for (int i = 0; i < bytes; ++i) d[int(off + i)] = char(v >> (8 * (bytes - 1 - i)));
+    }
+    void xfnam(qint64 off, const QByteArray &n) {                     // up to 14 bytes, to a NUL
+        for (int i = 0; i < NameLength && i < n.size() && n[i] != '\0'; ++i) d[int(off + i)] = n[i];
+    }
+
+    const qint64 vol;                                                 // volbc: every block, as no swap space is kept
+    const quint32 now;
+    const int fdnBlocks;                                              // fdnbc: format's default, 3% (100/3) of the disc
+    qint64 seq = 0;                                                   // frseq: the last free block taken
+};
+}
+
+void NewDisc::mksir(quint8 density, quint8 sides, const QByteArray &fsName, const QByteArray &packName, int number) {
     const qint64 free = vol - (fdnBlocks + 3);                        // frebc: less the boot, SIR, fdns and root block
     const int fdnFree = fdnBlocks * FdnsPerBlock - 2;                 // fdnfc: less the root and /.badblocks
     int inCore = int((free + 1) % SirFreeMax);                        // blkic: (free + 1) mod 100, 100 for 0
     if (inCore == 0) inCore = SirFreeMax;
-    qint64 seq = 3 + fdnBlocks;                                       // frseq: the first free block
-    QByteArray d(int(vol * BlockSize), '\0');
-    auto blk = [&](qint64 b) { return b * BlockSize; };
-    auto p4 = [&](qint64 off, quint32 v) { for (int i = 0; i < 4; ++i) d[int(off + i)] = char(v >> (24 - 8 * i)); };
-    auto p3 = [&](qint64 off, qint64 v) { d[int(off)] = char(v >> 16); d[int(off + 1)] = char(v >> 8); d[int(off + 2)] = char(v); };
-    auto p2 = [&](qint64 off, int v) { d[int(off)] = char(v >> 8); d[int(off + 1)] = char(v); };
-    // mksir
-    const qint64 s = blk(SirBlock);
+    const qint64 s = at(SirBlock);
     p4(s + 8, now);                                                   // scrtim
     p4(s + SUtime, now);                                              // sutime
     p2(s + 16, fdnBlocks);
     p3(s + 18, vol - 1);
     p3(s + SFreec, free);
     p2(s + SFdnc, fdnFree);
-    const auto name = [&](qint64 off, const QByteArray &n) {          // xfnam: up to 14 bytes, to a NUL
-        for (int i = 0; i < NameLength && i < n.size() && n[i] != '\0'; ++i) d[int(off + i)] = n[i];
-    };
-    name(s + SFname, fsName);
-    name(s + SPname, packName);
+    xfnam(s + SFname, fsName);
+    xfnam(s + SPname, packName);
     p2(s + SFnumb, number);
     d[int(s + 58)] = char(density);
     d[int(s + 59)] = char(sides);
     const int listed = qMin(SirFdnsMax, fdnFree);                     // mffd: fdns from 3 up
     d[int(s + SNfdn)] = char(listed);
     for (int i = 0; i < listed; ++i) p2(s + SCfdn + 2 * i, 3 + i);
+    const qint64 first = 3 + fdnBlocks;                               // the first free block
     d[int(s + SNfree)] = char(inCore);                                // mfbl: the first blocks, taken in order
-    for (int i = inCore - 1; i >= 0; --i) p3(s + SFree + 3 * i, seq + (inCore - 1 - i));
-    seq += inCore - 1;
-    qint64 listBlock = seq;                                           // frblk: entry 0, the link
-    // mkrfdn: the root (a directory of 3 entries) and /.badblocks
-    const qint64 f = blk(FirstFdnBlock);
-    d[int(f)] = char(Busy | Directory); d[int(f + 1)] = char(0x3F); d[int(f + 2)] = char(2);
+    for (int i = inCore - 1; i >= 0; --i) p3(s + SFree + 3 * i, first + (inCore - 1 - i));
+    seq = first + inCore - 1;                                         // frblk: entry 0, the link
+}
+
+// The root (a directory of 3 entries) and /.badblocks.
+void NewDisc::mkrfdn() {
+    const qint64 f = at(FirstFdnBlock);
+    d[int(f)] = char(Busy | Directory);
+    d[int(f + 1)] = char(0x3F);
+    d[int(f + 2)] = char(2);
     p4(f + 5, 3 * DirEntrySize);
     p3(f + 9, fdnBlocks + 2);
     p4(f + 48, now);
-    d[int(f + 64)] = char(Busy); d[int(f + 65)] = char(0x80); d[int(f + 66)] = char(1);
+    d[int(f + 64)] = char(Busy);
+    d[int(f + 65)] = char(0x80);
+    d[int(f + 66)] = char(1);
     p4(f + 64 + 48, now);
-    // mkrtf: ., .. and .badblocks
-    const qint64 r = blk(fdnBlocks + 2);
+}
+
+// The root's entries: ., .. and .badblocks.
+void NewDisc::mkrtf() {
+    const qint64 r = at(fdnBlocks + 2);
     const char *names[] = {".", "..", ".badblocks"};
     for (int i = 0; i < 3; ++i) {
         p2(r + i * DirEntrySize, i < 2 ? 1 : 2);
-        name(r + i * DirEntrySize + 2, names[i]);
+        xfnam(r + i * DirEntrySize + 2, names[i]);
     }
-    // mkfree / dofb: each list block holds the next 99 (entry 99 first) and links to the block after them
+}
+
+// The rest of the free list (and dofb): each list block, the first the SIR's link, holds the next 99 (entry 99 first)
+// and links to the block after them.
+void NewDisc::mkfree() {
     while (seq != vol) {
-        QByteArray l(BlockSize, '\0');
-        qint64 link = 0;
+        const qint64 list = at(seq);
         bool end = false;
         for (int e = 99; e >= 1; --e) {
             if (++seq == vol) { end = true; break; }
-            l[3 * e] = char(seq >> 16); l[3 * e + 1] = char(seq >> 8); l[3 * e + 2] = char(seq);
+            p3(list + 3 * e, seq);
         }
-        if (!end && ++seq != vol) link = seq;
-        l[0] = char(link >> 16); l[1] = char(link >> 8); l[2] = char(link);
-        d.replace(int(blk(listBlock)), BlockSize, l);
-        listBlock = seq;
+        if (!end && ++seq != vol) p3(list, seq);
     }
-    return d;
+}
+
+QByteArray formatDisc(int cylinders, int heads, int sectors, quint8 density, quint8 sides, const QByteArray &fsName,
+                      const QByteArray &packName, int number, quint32 now) {
+    NewDisc n(qint64(cylinders) * heads * sectors, now);
+    n.mksir(density, sides, fsName, packName, number);
+    n.mkrfdn();
+    n.mkrtf();
+    n.mkfree();
+    return n.d;
 }
 
 } // namespace UniFlex
