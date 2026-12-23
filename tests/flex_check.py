@@ -133,6 +133,8 @@ class Disc:
             return secs, "doesn't reach its end sector"
         if len(secs) != f['sectors']:
             return secs, 'has %d sectors, not %d' % (len(secs), f['sectors'])
+        if f['random'] and len(secs) < 2:
+            return secs, 'has no room for its random-access map of 2 sectors'
         return secs, None
 
     def file_data(self, f):
@@ -189,8 +191,8 @@ def mapped(d):
     sectors 1, 2 and 4 are B, the SIR D, the directory's chain D; each file owns its chain from its start sector as far as
     links go, to its end sector, at most its count (#); the free chain from the SIR's first free sector, to 0/0, off the
     disc or a loop, is free (. all bytes 4-255 alike, o otherwise); a deleted entry (bit 7 of its first byte) whose chain
-    from its start reaches its end sector in exactly its count through free-chain sectors only, and shares no sector
-    with another such entry, owns those sectors (x); sectors after track 0 nothing names are lost (!); other sectors of
+    from its start reaches its end sector in exactly its count (2 at least for a random file) through free-chain sectors
+    only, and shares no sector with another such entry, owns those sectors (x); sectors after track 0 nothing names are lost (!); other sectors of
     track 0, -. A sector named twice keeps the first use (in that order)."""
     cells = {}
 
@@ -232,7 +234,7 @@ def mapped(d):
         while count and len(chain) < count and ts in fset and ts not in chain:
             chain.append(ts)
             if ts == end:
-                whole = len(chain) == count
+                whole = len(chain) == count and not (e[19] and count < 2)
                 break
             ts = tuple(d.sector(ts)[0:2])
         if whole:
@@ -265,8 +267,8 @@ def mapped(d):
 
 def deleted_files(d):
     """[(name "?AME.EXT", directory sector, entry index, chain or None)] in directory order: the chain where it runs from
-    the entry's start through free-chain sectors to its end in exactly its count and no other such chain shares a
-    sector (as mapped() takes them), else None."""
+    the entry's start through free-chain sectors to its end in exactly its count (2 at least for a random file) and no
+    other such chain shares a sector (as mapped() takes them), else None."""
     dsecs, _ = d.walk((0, 5))
     fset = set(d.walk(d.first_free)[0])
     found, claims = [], {}
@@ -281,7 +283,7 @@ def deleted_files(d):
             while count and len(chain) < count and ts in fset and ts not in chain:
                 chain.append(ts)
                 if ts == end:
-                    whole = len(chain) == count
+                    whole = len(chain) == count and not (e[19] and count < 2)
                     break
                 ts = tuple(d.sector(ts)[0:2])
             name = e[1:8].split(b'\0')[0].decode('latin-1')
@@ -613,7 +615,7 @@ def make(outdir):
         o = m.off(ts)
         d[o:o + 2] = bytes(to)
 
-    # each makes check() fail with an error
+    # each makes check() fail with an error (so does bad-random.dsk, below)
     fault('bad-freeloop.dsk', lambda m, d: setlink(m, d, m.free[50], m.free[10]))
     fault('bad-freecount.dsk', lambda m, d: d.__setitem__(slice(2 * SEC + 0x21, 2 * SEC + 0x23), struct.pack('>H', len(m.free) + 3)))
     fault('bad-chain.dsk', lambda m, d: setlink(m, d, (1, 3), (0, 0)))           # ONE.TXT ends early
@@ -685,6 +687,21 @@ def make(outdir):
     m = Maker(77, 26, b'CUT', 26, (11, 16, 26))
     m.add(b'README', b'TXT', text, date=(3, 20, 84))
     write('cut.dsk', bytes(m.finish()[:-11 * SEC]))
+
+    # bad-random.dsk: a random file whose entry gives it one sector, when its map alone takes two; gone-random.dsk: the
+    # same file deleted, its sector at the end of the free chain
+    for name, gone in (('bad-random.dsk', False), ('gone-random.dsk', True)):
+        m = Maker(35, 10, b'FAULT', 1)
+        m.add(b'ONE', b'TXT', text)
+        secs = m.add(b'RAN', b'DAT', b'data', random_=True)
+        e = bytearray(m.entries[-1])
+        e[15:17], e[17:19] = bytes(secs[0]), struct.pack('>H', 1)
+        m.free = secs[1:] + m.free
+        if gone:
+            e[0] = 0xFF
+            m.free.append(secs[0])
+        m.entries[-1] = bytes(e)
+        write(name, m.finish())
 
 
 

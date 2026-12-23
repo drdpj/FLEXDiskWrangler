@@ -182,6 +182,10 @@ int Disk::indexOf(const QString &name) const {
     return -1;
 }
 
+// A random-access file starts with the sectors of its map: with fewer (its entry says one), the file is damaged.
+static bool roomForMap(int sectors, bool random) { return !random || sectors >= MapSectors; }
+static const char *const NoRoomForMap = "it is a random-access file of 1 sector, but its map takes 2";
+
 bool Disk::chain(const File &f, QVector<TS> *out, QString *why) const {
     out->clear();
     if (f.sectors == 0) { *why = "the directory gives it no sectors"; return false; }
@@ -195,6 +199,7 @@ bool Disk::chain(const File &f, QVector<TS> *out, QString *why) const {
         out->append(ts);
         if (ts == f.end) {
             if (n + 1 != f.sectors) { *why = QString("its chain reaches its last sector %1 after %2 sectors, not %3").arg(f.end.toString()).arg(n + 1).arg(f.sectors); return false; }
+            if (!roomForMap(f.sectors, f.isRandom())) { *why = NoRoomForMap; return false; }
             return true;
         }
         QByteArray b;
@@ -514,7 +519,8 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
                 seen.insert(keyOf(ts));
                 d.chain << ts;
                 if (ts == end) {
-                    if (d.chain.size() != count)
+                    if (!roomForMap(count, uchar(en[19]) != 0)) d.why = NoRoomForMap;
+                    else if (d.chain.size() != count)
                         d.why = QString("its chain reaches its last sector %1 after %2 sectors, not its %3").arg(end.toString()).arg(d.chain.size()).arg(count);
                     break;
                 }

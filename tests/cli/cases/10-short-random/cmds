@@ -1,0 +1,11 @@
+# the file is damaged: Check says so, it is listed with its problem, it can't be read or removed
+$TOOL check img.dsk --json
+$TOOL ls img.dsk --json
+$TOOL get img.dsk RAN.DAT out/ --json
+$TOOL rm img.dsk RAN.DAT --json
+$TOOL get img.dsk ONE.TXT out/ --json
+# deleted: the disc is sound, the file can't be undeleted
+$TOOL check img_g.dsk --json
+$TOOL ls img_g.dsk --deleted --json
+$TOOL undelete img_g.dsk ?AN.DAT --as=RAN.DAT --json
+$TOOL map img_g.dsk --json

@@ -450,7 +450,8 @@ static void faults(const QString &dir) {
     printf("damaged discs: check() names the fault, and the disc can't be changed\n");
     const QStringList want = {"bad-freeloop.dsk:the free chain loops back", "bad-freecount.dsk:the SIR says 322 sectors are free",
                               "bad-chain.dsk:ONE.TXT: its chain ends after 3", "bad-crosslink.dsk:belongs to both ONE.TXT and the free chain",
-                              "bad-dirloop.dsk:the directory's chain loops back to 0/5"};
+                              "bad-dirloop.dsk:the directory's chain loops back to 0/5",
+                              "bad-random.dsk:RAN.DAT: it is a random-access file of 1 sector, but its map takes 2"};
     for (const QString &w : want) {
         const QString file = w.section(':', 0, 0), text = w.section(':', 1);
         Flex::OpenedDisc od;
@@ -474,6 +475,30 @@ static void faults(const QString &dir) {
     QByteArray data;
     CHECK(!od.disc().volume(0)->read(Path({"ONE.TXT"}), &data, &err) && err.contains("its chain ends"), "ONE.TXT can't be read: " + err);
     CHECK(od.disc().volume(0)->read(Path({"TWO.BIN"}), &data, &err), "TWO.BIN can");
+}
+
+// A random-access file of one sector (deliberate change 27): there is no room in it for its map.
+static void shortRandom(const QString &dir) {
+    printf("a random-access file of one sector\n");
+    const QString why = "it is a random-access file of 1 sector, but its map takes 2";
+    Flex::OpenedDisc od;
+    QString err;
+    CHECK(openDisc(dir + "/bad-random.dsk", &od, &err), "bad-random.dsk opened: " + err);
+    if (!od.disk()) return;
+    dw::fs::Entry e;
+    QByteArray data;
+    CHECK(od.disc().volume(0)->stat(Path({"RAN.DAT"}), &e, &err) && e.problem == why, "listed with its problem: " + e.problem);
+    CHECK(!od.disc().volume(0)->read(Path({"RAN.DAT"}), &data, &err) && err.contains(why), "it can't be read: " + err);
+    Flex::OpenedDisc og;
+    CHECK(openDisc(dir + "/gone-random.dsk", &og, &err), "gone-random.dsk (the same file deleted) opened: " + err);
+    if (!og.disk()) return;
+    dw::fs::Volume *v = og.disc().volume(0);
+    const QVector<dw::fs::Deleted> l = v->deleted();
+    CHECK(v->check().ok() && og.readOnlyWhy(0).isEmpty(), "the disc itself is sound");
+    CHECK(l.size() == 1 && !l[0].restorable && l[0].why == why, "it can't be undeleted: " + l.value(0).why);
+    const QByteArray before = staged(og);
+    CHECK(!og.disc().transact([&](QString *e2) { return v->undelete(l[0], "RAN.DAT", {}, e2); }, &err) &&
+              err.contains(why) && staged(og) == before, "refused, nothing changed: " + err);
 }
 
 static void names() {
@@ -1023,6 +1048,7 @@ int main(int argc, char **argv) {
     discMap(dir, work);
     undelete(dir, work);
     faults(dir);
+    shortRandom(dir);
     names();
     uniflexBasic(dir, work);
     uniflexFaults(dir);

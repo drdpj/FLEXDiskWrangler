@@ -1,0 +1,7 @@
+#!/bin/bash
+# A random-access file whose entry gives it one sector, when its map alone takes two (deliberate change 27): on a disc
+# (img.dsk), and deleted (img_g.dsk). Check read past the end of its chain.
+python3 -I "$TESTS/flex_check.py" make syn > /dev/null
+cp syn/bad-random.dsk img.dsk
+cp syn/gone-random.dsk img_g.dsk
+rm -r syn

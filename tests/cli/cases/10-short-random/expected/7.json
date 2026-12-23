@@ -1,0 +1,32 @@
+{
+    "changes": [
+    ],
+    "command": "ls",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img_g.dsk",
+    "ok": true,
+    "result": {
+        "entries": [
+            {
+                "ask": [
+                    "name"
+                ],
+                "modified": "1983-01-02T00:00:00",
+                "name": "?AN.DAT",
+                "path": "?AN.DAT",
+                "restorable": false,
+                "size": 0,
+                "sizeExact": false,
+                "why": "it is a random-access file of 1 sector, but its map takes 2"
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

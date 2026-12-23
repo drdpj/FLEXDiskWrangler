@@ -93,6 +93,7 @@ bool endsTrack0(const QByteArray &sector);
 enum Attr : quint8 { WriteProtect = 0x80, DeleteProtect = 0x40, ReadProtect = 0x20, CatalogProtect = 0x10 };
 const quint8 ProtectionBits = 0xF0;
 
+const int MapSectors = 2;                    // a random file's map takes its first two sectors
 const int MapRunsPerSector = 84;             // a random file's map: 3-byte runs at bytes 4, 7 ... 253
 const int MaxMapRuns = 2 * MapRunsPerSector; // FLEX's error 23 ("file sector map overflow") beyond these
 const int VolumeNameLength = 8;              // SIR $10-$17; $18-$1A (NEWDISK's "extension", a formatter's tag) is kept
@@ -114,7 +115,7 @@ struct File {
     int month = 0, day = 0, year = 0;
     QString problem;                         // the chain is broken: what is wrong (the file can't be read)
     bool isRandom() const { return random != 0; }
-    int mapSectors() const { return isRandom() ? 2 : 0; }
+    int mapSectors() const { return isRandom() ? MapSectors : 0; }
     int dataSectors() const { return qMax(0, sectors - mapSectors()); }
     qint64 size() const { return qint64(dataSectors()) * DataBytes; }
     QDate date() const { return flexDate(month, day, year); }
@@ -150,7 +151,7 @@ public:
     // Fails for a file whose chain is broken (File::problem).
     bool readFile(const File &f, QByteArray *out, QString *err) const;
     // The sectors of a file's chain from its start to its end; false (why) if it leaves the disc, loops, or doesn't
-    // reach the end in the directory's count.
+    // reach the end in the directory's count, or if that leaves a random file no room for its map.
     bool chain(const File &f, QVector<TS> *out, QString *why) const;
 
     dw::fs::Report check() const;

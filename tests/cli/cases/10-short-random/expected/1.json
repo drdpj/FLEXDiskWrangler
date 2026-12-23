@@ -1,0 +1,31 @@
+{
+    "changes": [
+    ],
+    "command": "check",
+    "dryRun": false,
+    "error": {
+        "code": 4,
+        "kind": "check",
+        "message": "1 error(s) found",
+        "path": null
+    },
+    "exit": 4,
+    "image": "img.dsk",
+    "ok": false,
+    "result": {
+        "errors": [
+            "RAN.DAT: it is a random-access file of 1 sector, but its map takes 2"
+        ],
+        "info": [
+        ],
+        "warnings": [
+            "1 sector after track 0 belongs to no file and aren't free"
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": null,
+    "warnings": [
+    ]
+}

@@ -1,0 +1,64 @@
+{
+    "changes": [
+    ],
+    "command": "ls",
+    "dryRun": false,
+    "error": null,
+    "exit": 0,
+    "image": "img.dsk",
+    "ok": true,
+    "result": {
+        "entries": [
+            {
+                "accessed": null,
+                "attrs": {
+                    "catalog": false,
+                    "delete": false,
+                    "random": false,
+                    "read": false,
+                    "sectors": 9,
+                    "write": false
+                },
+                "created": null,
+                "display": "/ONE.TXT",
+                "kind": "file",
+                "modified": "1983-01-02T00:00:00",
+                "name": "ONE.TXT",
+                "path": [
+                    "ONE.TXT"
+                ],
+                "problem": null,
+                "size": 2268,
+                "sizeExact": false
+            },
+            {
+                "accessed": null,
+                "attrs": {
+                    "catalog": false,
+                    "delete": false,
+                    "random": true,
+                    "read": false,
+                    "sectors": 1,
+                    "write": false
+                },
+                "created": null,
+                "display": "/RAN.DAT",
+                "kind": "file",
+                "modified": "1983-01-02T00:00:00",
+                "name": "RAN.DAT",
+                "path": [
+                    "RAN.DAT"
+                ],
+                "problem": "it is a random-access file of 1 sector, but its map takes 2",
+                "size": 0,
+                "sizeExact": false
+            }
+        ]
+    },
+    "saved": false,
+    "schema": 1,
+    "tool": "flexdw",
+    "vol": "FLEX",
+    "warnings": [
+    ]
+}

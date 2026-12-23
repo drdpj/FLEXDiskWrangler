@@ -298,7 +298,8 @@ FLEX leaves these to whoever writes the disc, or does something the program can'
 ## What Check reports
 
 Errors (the disc is read-only, and a save is refused): a directory, file or free chain that leaves the disc or loops;
-a file chain that doesn't reach its last sector in its count; a sector in two places (two files, a file and the free
+a file chain that doesn't reach its last sector in its count; a random-access file of one sector (its map alone takes
+two); a sector in two places (two files, a file and the free
 chain, the directory and anything); a free chain that doesn't end at the SIR's last free sector or holds a different
 number of sectors than the SIR says; a name twice. Warnings: a file's last sector linking on; a record number out of
 order; a random file's map that doesn't list its chain; a date that isn't a date; sectors after track 0 that belong to
@@ -357,7 +358,8 @@ from another deleted entry. The program then does what deleting did, backwards:
   its sector map as it was.
 
 A file any of whose sectors has been taken (part of another file or the directory, no longer free, or reached from a
-second deleted entry) is refused, naming the sector; nothing is half-restored. An entry that names no sectors (FLEX
+second deleted entry) is refused, naming the sector; nothing is half-restored. So is a random-access file of one sector,
+which has no room for its map. An entry that names no sectors (FLEX
 marks a file it has written nothing to deleted when it closes it) has nothing to restore. The change is staged like
 any other: Revert undoes it and Save writes it. **Seen**: FL2_0SWT's two (MESSAGE.TXT, a letter, and OBLIST.TXT's
 source) and FLEX2_B's three (FRANK.TXT and its backup FRANK.BAK, and XBASICNG.HLP) all come back whole.
