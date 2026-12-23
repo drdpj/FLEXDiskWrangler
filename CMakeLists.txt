@@ -26,7 +26,8 @@ if(APPLE)
     set_source_files_properties(${FLEXDW_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 add_executable(flexdiskwrangler MACOSX_BUNDLE ${FLEXDW_ICNS} src/licences.qrc
-    src/main.cpp src/mainwindow.cpp src/mainwindow_open.cpp src/viewer.cpp src/icon.cpp src/hostpolicy.cpp
+    src/main.cpp src/mainwindow.cpp src/mainwindow_open.cpp src/mainwindow_files.cpp src/viewer.cpp src/icon.cpp
+    src/hostpolicy.cpp
     src/flextext.cpp src/flexdisk.cpp
     src/flexdisk_map.cpp src/flexdisk_write.cpp src/flexvolume.cpp src/uniflexfs.cpp src/uniflexvolume.cpp
     src/uniflexwrite.cpp
