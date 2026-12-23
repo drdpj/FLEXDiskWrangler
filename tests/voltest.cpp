@@ -487,7 +487,8 @@ static void shortRandom(const QString &dir) {
     if (!od.disk()) return;
     dw::fs::Entry e;
     QByteArray data;
-    CHECK(od.disc().volume(0)->stat(Path({"RAN.DAT"}), &e, &err) && e.problem == why, "listed with its problem: " + e.problem);
+    CHECK(od.disc().volume(0)->stat(Path({"RAN.DAT"}), &e, &err) && e.problem == why,
+          "listed with its problem: " + e.problem);
     CHECK(!od.disc().volume(0)->read(Path({"RAN.DAT"}), &data, &err) && err.contains(why), "it can't be read: " + err);
     Flex::OpenedDisc og;
     CHECK(openDisc(dir + "/gone-random.dsk", &og, &err), "gone-random.dsk (the same file deleted) opened: " + err);

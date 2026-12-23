@@ -17,6 +17,7 @@
  */
 #include "mainwindow.h"
 
+#include "attrboxes.h"
 #include "hostpolicy.h"
 #include "viewer.h"
 
@@ -26,7 +27,6 @@
 #include <diskwrangler/xfer/hostread.h>
 #include <diskwrangler/xfer/retrofiles.h>
 
-#include <QCheckBox>
 #include <QDataStream>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -67,6 +67,19 @@ void MainWindow::copySelected() {
                     .arg(n).arg(n == 1 ? "" : "s").arg(n == 1 ? "it" : "them"));
 }
 
+// What the form says of a file that can't be changed.
+static void addFileFacts(const Flex::File &f, QFormLayout *form) {
+    form->addRow("Size", new QLabel(QString("%1 sectors, %2 bytes of data%3").arg(f.sectors).arg(f.size())
+                                        .arg(f.isRandom() ? "; random access (2 map sectors)" : QString())));
+    form->addRow("Sectors", new QLabel(QString("from %1 to %2").arg(f.start.toString(), f.end.toString())));
+    const QDate date = f.date();
+    form->addRow("Date", new QLabel(date.isValid() ? date.toString("d MMMM yyyy") : QString("none")));
+    if (f.problem.isEmpty()) return;
+    auto *problem = new QLabel(f.problem);
+    problem->setStyleSheet("color: #b00000");
+    form->addRow("Problem", problem);
+}
+
 // Properties: what the directory says about each file, its name (one file) and its protection; the kit applies what
 // changes in one transaction. The random-access flag and the sectors are shown, not changed.
 bool MainWindow::propertiesEditor(const QVector<Item> &items, PropertiesEdit *edit) {
@@ -74,68 +87,55 @@ bool MainWindow::propertiesEditor(const QVector<Item> &items, PropertiesEdit *ed
     if (autoAnswer) { showMessage("properties shown"); return false; }
     if (hasUniflex()) return uniflexProperties(items, edit);
     QVector<Flex::File> files;
+    QVector<quint8> attrs;
     for (const Item &i : items) {
         const int k = m_doc.disk()->indexOf(i.path.name());
-        if (k >= 0) files << m_doc.disk()->files()[k];
+        if (k < 0) continue;
+        files << m_doc.disk()->files()[k];
+        attrs << files.last().attr;
     }
     if (files.isEmpty()) return false;
     const bool w = writable(0);
     QDialog d(this);
-    d.setWindowTitle(files.size() == 1 ? "Properties - " + files[0].name : QString("Properties - %1 files").arg(files.size()));
-    auto *fl = new QFormLayout;
+    d.setWindowTitle(files.size() == 1 ? "Properties - " + files[0].name
+                                       : QString("Properties - %1 files").arg(files.size()));
+    auto *form = new QFormLayout;
     QLineEdit *name = nullptr;
     if (files.size() == 1) {
-        const Flex::File &f = files[0];
-        name = new QLineEdit(f.name);
+        name = new QLineEdit(files[0].name);
         name->setReadOnly(!w);
-        fl->addRow("Name", name);
-        fl->addRow("Size", new QLabel(QString("%1 sectors, %2 bytes of data%3").arg(f.sectors).arg(f.size())
-                                          .arg(f.isRandom() ? "; random access (2 map sectors)" : QString())));
-        fl->addRow("Sectors", new QLabel(QString("from %1 to %2").arg(f.start.toString(), f.end.toString())));
-        const QDate dt = f.date();
-        fl->addRow("Date", new QLabel(dt.isValid() ? dt.toString("d MMMM yyyy") : QString("none")));
-        if (!f.problem.isEmpty()) {
-            auto *pl = new QLabel(f.problem);
-            pl->setStyleSheet("color: #b00000");
-            fl->addRow("Problem", pl);
-        }
+        form->addRow("Name", name);
+        addFileFacts(files[0], form);
     }
-    struct Box { quint8 bit; const char *key, *label; QCheckBox *cb; };
-    QVector<Box> boxes = {{Flex::WriteProtect, "write", "Write-protected (W)", nullptr},
-                          {Flex::DeleteProtect, "delete", "Delete-protected (D)", nullptr},
-                          {Flex::ReadProtect, "read", "Read-protected (R)", nullptr},
-                          {Flex::CatalogProtect, "catalog", "Catalogue-protected: left out of CAT (C)", nullptr}};
-    for (Box &b : boxes) {
-        b.cb = new QCheckBox(b.label);
-        int on = 0;
-        for (const Flex::File &f : std::as_const(files)) if (f.attr & b.bit) ++on;
-        if (on == 0) b.cb->setCheckState(Qt::Unchecked);
-        else if (on == files.size()) b.cb->setCheckState(Qt::Checked);
-        else { b.cb->setTristate(true); b.cb->setCheckState(Qt::PartiallyChecked); }
-        b.cb->setEnabled(w);
-        fl->addRow(b.cb);
-    }
-    auto *bb = new QDialogButtonBox(w ? QDialogButtonBox::Ok | QDialogButtonBox::Cancel : QDialogButtonBox::Close);
+    const AttrBoxes boxes({{Flex::WriteProtect, "write", "Write-protected (W)"},
+                           {Flex::DeleteProtect, "delete", "Delete-protected (D)"},
+                           {Flex::ReadProtect, "read", "Read-protected (R)"},
+                           {Flex::CatalogProtect, "catalog", "Catalogue-protected: left out of CAT (C)"}},
+                          attrs, w, form);
     auto *lay = new QVBoxLayout(&d);
-    lay->addLayout(fl);
-    if (!w) lay->addWidget(new QLabel("Read-only: " + readOnlyReason(0)));
-    lay->addWidget(bb);
-    connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-    if (d.exec() != QDialog::Accepted || !w) return false;
+    lay->addLayout(form);
+    if (!acceptEdit(&d, lay, w)) return false;
     for (const Flex::File &f : std::as_const(files)) {
         PropertyChange c;
         c.item = Item(0, dw::fs::Path({f.name}));
-        for (const Box &b : boxes) {
-            if (b.cb->checkState() == Qt::PartiallyChecked) continue;
-            const bool want = b.cb->checkState() == Qt::Checked;
-            if (want != bool(f.attr & b.bit)) c.attrs[b.key] = want;
-        }
+        boxes.changes(f.attr, &c.attrs);
         const QString newName = name ? name->text().trimmed().toUpper() : f.name;
         if (!newName.isEmpty() && newName != f.name) c.to = dw::fs::Path({newName});
         edit->changes << c;
     }
     return true;
+}
+
+// The end of a Properties dialog (its layout lay), and the dialog run: true if OK was pressed. A disc that can't be
+// changed has the reason, and only Close.
+bool MainWindow::acceptEdit(QDialog *d, QVBoxLayout *lay, bool canWrite) {
+    auto *bb = new QDialogButtonBox(canWrite ? QDialogButtonBox::Ok | QDialogButtonBox::Cancel
+                                             : QDialogButtonBox::Close);
+    if (!canWrite) lay->addWidget(new QLabel("Read-only: " + readOnlyReason(0)));
+    lay->addWidget(bb);
+    connect(bb, &QDialogButtonBox::accepted, d, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, d, &QDialog::reject);
+    return d->exec() == QDialog::Accepted && canWrite;
 }
 
 // ------------------------------------------------------------------------------------------- copying in

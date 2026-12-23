@@ -189,6 +189,26 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     resize(820, 560);
 
     // The menus, the context menu and the button bar keep the family's order (CP/M Disk Wrangler's, which this follows).
+    makeFileMenu();
+    makeEditMenu();
+    QMenu *view = menuBar()->addMenu("&View");          // (core v1.8.0: the three programs' View menus are the same)
+    view->addAction(action(Act::ShowDeleted));
+    makeToolsMenu();
+    QMenu *help = menuBar()->addMenu("&Help");
+    help->addAction("&About FLEX Disk Wrangler...", this, &MainWindow::about);
+    help->addAction("About &Qt...", qApp, &QApplication::aboutQt);
+    help->addAction("&Licences...", this, [this] { showLicences(this); });
+
+    ButtonBar::makeButtonBar(addToolBar("Main"), {action(Act::View), action(Act::Extract), action(Act::AddFiles),
+                                                  action(Act::NewDirectory), action(Act::Rename),
+                                                  action(Act::Properties), action(Act::Delete)});
+    const auto paneList = panes();
+    for (dw::ui::VolumePane *p : paneList) connectPane(p);
+    tabWidget()->tabBar()->hide();               // one pane at a time: FLEX's list or a UniFLEX tree
+    refresh();
+}
+
+void MainWindow::makeFileMenu() {
     QMenu *file = menuBar()->addMenu("&File");
     file->addActions({action(Act::NewWindow), action(Act::NewImage), action(Act::Open)});
     file->addSeparator();
@@ -197,7 +217,9 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     AppSettings::addMenuItem(file, this);
     if (AppSettings::offered()) file->addSeparator();
     file->addActions({action(Act::Close), action(Act::Quit)});
+}
 
+void MainWindow::makeEditMenu() {
     QMenu *edit = menuBar()->addMenu("&Edit");
     edit->addActions({action(Act::View), action(Act::Extract)});
     edit->addSeparator();
@@ -208,10 +230,9 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     edit->addActions({action(Act::Rename), action(Act::Properties), action(Act::Delete), action(Act::Undelete)});
     edit->addSeparator();
     m_actLabel = edit->addAction("Volume &name...", this, [this] { editVolume(0, "label"); });
+}
 
-    QMenu *view = menuBar()->addMenu("&View");          // (core v1.8.0: the three programs' View menus are the same)
-    view->addAction(action(Act::ShowDeleted));
-
+void MainWindow::makeToolsMenu() {
     QMenu *tools = menuBar()->addMenu("&Tools");
     m_actCheck = tools->addAction("&Check disc", this, &MainWindow::checkDisc);
     m_actCheck->setShortcut(QKeySequence("Ctrl+K"));
@@ -226,37 +247,28 @@ MainWindow::MainWindow(QWidget *parent) : DiscWindow(parent) {
     m_optBackup->setCheckable(true);
     m_optBackup->setChecked(AppSettings().value("backup", true).toBool());
     connect(m_optBackup, &QAction::toggled, [](bool on) { AppSettings().setValue("backup", on); });
+}
 
-    QMenu *help = menuBar()->addMenu("&Help");
-    help->addAction("&About FLEX Disk Wrangler...", this, &MainWindow::about);
-    help->addAction("About &Qt...", qApp, &QApplication::aboutQt);
-    help->addAction("&Licences...", this, [this] { showLicences(this); });
-
-    ButtonBar::makeButtonBar(addToolBar("Main"), {action(Act::View), action(Act::Extract), action(Act::AddFiles), action(Act::NewDirectory), action(Act::Rename),
-                                                  action(Act::Properties), action(Act::Delete)});
-    const auto paneList = panes();
-    for (dw::ui::VolumePane *p : paneList) {
-        connect(p, &FlexPane::dragOutFinished, this, [this](int files, int, const QStringList &errors) {
-            if (!errors.isEmpty()) message("Drag", errors.join("\n"));
-            else showMessage(QString("Copied %1 file%2 out of the disc.").arg(files).arg(files == 1 ? "" : "s"));
-        });
-        connect(p, &FlexPane::retroFilesDropped, this, [this](const QByteArray &json, QTreeWidgetItem *target) {
-            const dw::fs::Path dir = dropTarget(target);
-            QTimer::singleShot(0, this, [this, json, dir] { importJson(json, dir); });   // no dialogs inside the drop handler
-        });
-        connect(p, &FlexPane::internalDrop, this, [this](const QByteArray &payload, QTreeWidgetItem *target) {
-            quint64 from = 0;
-            QVector<Item> items;
-            if (!readItemsPayload(payload, &from, &items)) return;
-            const dw::fs::Path dir = dropTarget(target);
-            QTimer::singleShot(0, this, [this, from, items, dir] { dropItems(from, items, dir); });
-        });
-        connect(p, &FlexPane::dragOutNothing, this, [this] {
-            showMessage("No files were copied out of the disc: the drop wasn't taken, or no file was asked for.");
-        });
-    }
-    tabWidget()->tabBar()->hide();               // one pane at a time: FLEX's list or a UniFLEX tree
-    refresh();
+// What a drag out of or into a pane does.
+void MainWindow::connectPane(dw::ui::VolumePane *p) {
+    connect(p, &FlexPane::dragOutFinished, this, [this](int files, int, const QStringList &errors) {
+        if (!errors.isEmpty()) message("Drag", errors.join("\n"));
+        else showMessage(QString("Copied %1 file%2 out of the disc.").arg(files).arg(files == 1 ? "" : "s"));
+    });
+    connect(p, &FlexPane::retroFilesDropped, this, [this](const QByteArray &json, QTreeWidgetItem *target) {
+        const dw::fs::Path dir = dropTarget(target);
+        QTimer::singleShot(0, this, [this, json, dir] { importJson(json, dir); });   // no dialogs inside the drop handler
+    });
+    connect(p, &FlexPane::internalDrop, this, [this](const QByteArray &payload, QTreeWidgetItem *target) {
+        quint64 from = 0;
+        QVector<Item> items;
+        if (!readItemsPayload(payload, &from, &items)) return;
+        const dw::fs::Path dir = dropTarget(target);
+        QTimer::singleShot(0, this, [this, from, items, dir] { dropItems(from, items, dir); });
+    });
+    connect(p, &FlexPane::dragOutNothing, this, [this] {
+        showMessage("No files were copied out of the disc: the drop wasn't taken, or no file was asked for.");
+    });
 }
 
 MainWindow::~MainWindow() = default;

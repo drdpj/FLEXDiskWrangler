@@ -33,7 +33,7 @@ SOURCES += src/main.cpp src/mainwindow.cpp src/mainwindow_open.cpp src/mainwindo
            src/flexdisk.cpp src/flexdisk_map.cpp src/flexdisk_write.cpp src/flexvolume.cpp src/uniflexfs.cpp \
            src/uniflexvolume.cpp \
            src/uniflexwrite.cpp
-HEADERS += src/mainwindow.h src/viewer.h src/icon.h src/hostpolicy.h src/flextext.h \
+HEADERS += src/mainwindow.h src/attrboxes.h src/viewer.h src/icon.h src/hostpolicy.h src/flextext.h \
            src/flexdisk.h src/flexdisk_p.h src/flexvolume.h src/uniflexfs.h src/uniflexvolume.h src/uniflexwrite.h
 RESOURCES += src/licences.qrc                      # Help > Licences: LICENSE, notices, the LGPL for Qt
 exists(licences-bundled.qrc): RESOURCES += licences-bundled.qrc   # a release build's library licences (ci/)

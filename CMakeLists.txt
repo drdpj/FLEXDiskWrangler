@@ -32,7 +32,8 @@ add_executable(flexdiskwrangler MACOSX_BUNDLE ${FLEXDW_ICNS} src/licences.qrc
     src/flextext.cpp src/flexdisk.cpp
     src/flexdisk_map.cpp src/flexdisk_write.cpp src/flexvolume.cpp src/uniflexfs.cpp src/uniflexvolume.cpp
     src/uniflexwrite.cpp
-    src/mainwindow.h src/viewer.h src/icon.h src/hostpolicy.h src/flextext.h src/flexdisk.h src/flexdisk_p.h
+    src/mainwindow.h src/attrboxes.h src/viewer.h src/icon.h src/hostpolicy.h src/flextext.h src/flexdisk.h
+    src/flexdisk_p.h
     src/flexvolume.h src/uniflexfs.h src/uniflexvolume.h src/uniflexwrite.h)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/licences-bundled.qrc)   # a release build's library licences (ci/)
     target_sources(flexdiskwrangler PRIVATE licences-bundled.qrc)

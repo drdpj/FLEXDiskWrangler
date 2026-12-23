@@ -28,6 +28,7 @@
 #include "flexvolume.h"
 
 class QAction;
+class QVBoxLayout;
 
 // The file list: the kit's pane, dragging files out (the retro-files format, written only when a target asks), taking
 // dropped disc images in a window with no disc, and files dropped on a disc that can be written.
@@ -133,8 +134,14 @@ private slots:
 
 private:
     bool uniflexProperties(const QVector<Item> &items, PropertiesEdit *edit);
+    bool acceptEdit(QDialog *d, QVBoxLayout *lay, bool canWrite);
     bool uniflexVolume(VolumeEdit *edit);
     void uniflexInfo();
+    void makeFileMenu();                              // the parts of the constructor
+    void makeEditMenu();
+    void makeToolsMenu();
+    void connectPane(dw::ui::VolumePane *p);
+    QString askNewFile(const dw::fs::Preset *shape, const QString &name, dw::device::Kind *kind);
     static QString containerLine(const dw::device::Container &c);     // Disc information's line for the image file
     void decorateUniflexRow(QTreeWidgetItem *row, const dw::fs::Entry &e) const;
     Flex::OpenedDisc m_doc;

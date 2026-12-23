@@ -17,9 +17,10 @@
  */
 #include "mainwindow.h"
 
+#include "attrboxes.h"
+
 #include <diskwrangler/ui/treecolumns.h>
 
-#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -29,6 +30,7 @@
 #include <QSpinBox>
 #include <QTextBrowser>
 #include <QVBoxLayout>
+#include <algorithm>
 
 // ------------------------------------------------------------------------------------------- UniFLEX discs
 
@@ -50,101 +52,94 @@ void MainWindow::decorateUniflexRow(QTreeWidgetItem *it, const dw::fs::Entry &e)
     }
 }
 
+// What the fdn says of a file or directory, for the top of Properties.
+static QStringList itemInfo(const UniFlex::Fs &fs, const UniFlex::Node &node, const UniFlex::Fdn &f) {
+    QStringList l;
+    l << QString("<b>Type:</b> %1").arg(f.typeText().toHtmlEscaped());
+    if (!f.isDir() && !f.isDevice()) {
+        QVector<qint64> data, indirect;
+        QString why, size = QString("<b>Size:</b> %1 bytes").arg(f.size);
+        if (fs.blocksOf(f, &data, &indirect, nullptr, &why)) {
+            const auto holes = data.count(0), held = data.size() - holes;
+            size += QString(", %1 block%2").arg(held).arg(held == 1 ? "" : "s");
+            if (!indirect.isEmpty()) size += QString(" and %1 indirect").arg(indirect.size());
+            if (holes) size += QString(" (%1 never written)").arg(holes);
+        }
+        l << size;
+    }
+    l << QString("<b>Links:</b> %1; <b>fdn:</b> %2").arg(f.links).arg(f.number);
+    l << QString("<b>Modified:</b> %1")
+             .arg(f.when().isValid() ? f.when().toLocalTime().toString("d MMMM yyyy hh:mm:ss") : QString("no time"));
+    if (!node.problem.isEmpty()) l << "<b style=\"color:#b00000\">Problem:</b> " + node.problem.toHtmlEscaped();
+    return l;
+}
+
 // Properties of UniFLEX files and directories: what the fdn says, and what can be changed: the name (one item), the
 // seven access bits and the owner. The kit applies the changes, each item in its own transaction.
 bool MainWindow::uniflexProperties(const QVector<Item> &items, PropertiesEdit *edit) {
     const UniFlex::Fs &fs = *m_doc.uniflex();
     struct It { Item item; UniFlex::Fdn f; };
+    const int shown = 20;                                            // more than this many are only counted
     QVector<It> its;
+    QVector<quint8> access;
     QStringList l;
     for (const Item &i : items) {
         const int n = fs.find(i.path.parts);
         if (n < 0) continue;
         const UniFlex::Node &node = fs.nodes()[n];
         const UniFlex::Fdn *f = fs.fdnOf(node);
-        if (its.size() < 20) l << "<h3>/" + UniFlex::printable(i.path.toString()).toHtmlEscaped() + "</h3>";
-        if (!f) { if (its.size() < 20) l << "<b>Problem:</b> " + node.problem.toHtmlEscaped(); continue; }
-        its << It{i, *f};
-        if (its.size() > 20) continue;
-        l << QString("<b>Type:</b> %1").arg(f->typeText().toHtmlEscaped());
-        if (!f->isDir() && !f->isDevice()) {
-            QVector<qint64> data, indirect;
-            QString why;
-            const bool ok = fs.blocksOf(*f, &data, &indirect, nullptr, &why);
-            int holes = 0;
-            for (qint64 b : std::as_const(data)) if (!b) ++holes;
-            l << QString("<b>Size:</b> %1 bytes").arg(f->size) +
-                     (ok ? QString(", %1 block%2%3%4").arg(data.size() - holes).arg(data.size() - holes == 1 ? "" : "s")
-                               .arg(indirect.isEmpty() ? QString() : QString(" and %1 indirect").arg(indirect.size()),
-                                    holes ? QString(" (%1 never written)").arg(holes) : QString())
-                         : QString());
+        if (its.size() < shown) {
+            l << "<h3>/" + UniFlex::printable(i.path.toString()).toHtmlEscaped() + "</h3>";
+            if (f) l << itemInfo(fs, node, *f);
+            else l << "<b>Problem:</b> " + node.problem.toHtmlEscaped();
         }
-        l << QString("<b>Links:</b> %1; <b>fdn:</b> %2").arg(f->links).arg(f->number);
-        l << QString("<b>Modified:</b> %1").arg(f->when().isValid() ? f->when().toLocalTime().toString("d MMMM yyyy hh:mm:ss") : QString("no time"));
-        if (!node.problem.isEmpty()) l << "<b style=\"color:#b00000\">Problem:</b> " + node.problem.toHtmlEscaped();
+        if (!f) continue;
+        its << It{i, *f};
+        access << f->access;
     }
-    if (its.size() > 20) l << QString("<p>... and %1 more</p>").arg(its.size() - 20);
+    if (its.size() > shown) l << QString("<p>... and %1 more</p>").arg(its.size() - shown);
     if (its.isEmpty()) return false;
     const bool w = writable(0);
     QDialog dlg(this);
-    dlg.setWindowTitle(its.size() == 1 ? "Properties - " + UniFlex::printable(its[0].item.path.name()) : QString("Properties - %1 items").arg(its.size()));
+    dlg.setWindowTitle(its.size() == 1 ? "Properties - " + UniFlex::printable(its[0].item.path.name())
+                                       : QString("Properties - %1 items").arg(its.size()));
     dlg.resize(560, 520);
     auto *tb = new QTextBrowser;
     tb->setHtml(l.join("<br>"));
-    auto *fl = new QFormLayout;
+    auto *form = new QFormLayout;
     QLineEdit *name = nullptr;
     if (its.size() == 1 && !(its[0].item.path.parts.size() == 1 && its[0].f.number == 2)) {
         name = new QLineEdit(its[0].item.path.name());
         name->setMaxLength(UniFlex::NameLength);
         name->setReadOnly(!w);
-        fl->addRow("Name", name);
+        form->addRow("Name", name);
     }
-    struct Box { quint8 bit; const char *key, *label; QCheckBox *cb; };
-    QVector<Box> boxes = {{UniFlex::OwnerRead, "ownerRead", "Owner: read (r)", nullptr},
-                          {UniFlex::OwnerWrite, "ownerWrite", "Owner: write (w)", nullptr},
-                          {UniFlex::OwnerExecute, "ownerExecute", "Owner: execute, or search a directory (x)", nullptr},
-                          {UniFlex::OthersRead, "othersRead", "Others: read (R)", nullptr},
-                          {UniFlex::OthersWrite, "othersWrite", "Others: write (W)", nullptr},
-                          {UniFlex::OthersExecute, "othersExecute", "Others: execute, or search a directory (X)", nullptr},
-                          {UniFlex::SetUserId, "setUserId", "Runs with its owner's user id (s)", nullptr}};
-    for (Box &b : boxes) {
-        b.cb = new QCheckBox(b.label);
-        int on = 0;
-        for (const It &i : std::as_const(its)) if (i.f.access & b.bit) ++on;
-        if (on == 0) b.cb->setCheckState(Qt::Unchecked);
-        else if (on == its.size()) b.cb->setCheckState(Qt::Checked);
-        else { b.cb->setTristate(true); b.cb->setCheckState(Qt::PartiallyChecked); }
-        b.cb->setEnabled(w);
-        fl->addRow(b.cb);
-    }
-    auto *owner = new QLineEdit;
-    bool sameOwner = true;
-    for (const It &i : std::as_const(its)) if (i.f.owner != its[0].f.owner) sameOwner = false;
-    owner->setText(sameOwner ? QString::number(its[0].f.owner) : QString());
+    const AttrBoxes boxes({{UniFlex::OwnerRead, "ownerRead", "Owner: read (r)"},
+                           {UniFlex::OwnerWrite, "ownerWrite", "Owner: write (w)"},
+                           {UniFlex::OwnerExecute, "ownerExecute", "Owner: execute, or search a directory (x)"},
+                           {UniFlex::OthersRead, "othersRead", "Others: read (R)"},
+                           {UniFlex::OthersWrite, "othersWrite", "Others: write (W)"},
+                           {UniFlex::OthersExecute, "othersExecute", "Others: execute, or search a directory (X)"},
+                           {UniFlex::SetUserId, "setUserId", "Runs with its owner's user id (s)"}}, access, w, form);
+    const bool sameOwner = std::all_of(its.cbegin(), its.cend(),
+                                       [&](const It &i) { return i.f.owner == its[0].f.owner; });
+    auto *owner = new QLineEdit(sameOwner ? QString::number(its[0].f.owner) : QString());
     owner->setPlaceholderText(sameOwner ? QString() : "(different owners: leave empty to keep them)");
     owner->setReadOnly(!w);
-    fl->addRow("Owner (user id)", owner);
-    auto *bb = new QDialogButtonBox(w ? QDialogButtonBox::Ok | QDialogButtonBox::Cancel : QDialogButtonBox::Close);
+    form->addRow("Owner (user id)", owner);
     auto *lay = new QVBoxLayout(&dlg);
     lay->addWidget(tb);
-    lay->addLayout(fl);
-    if (!w) lay->addWidget(new QLabel("Read-only: " + readOnlyReason(0)));
-    lay->addWidget(bb);
-    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() != QDialog::Accepted || !w) return false;
+    lay->addLayout(form);
+    if (!acceptEdit(&dlg, lay, w)) return false;
     edit->eachOnItsOwn = true;
     for (const It &i : std::as_const(its)) {
         PropertyChange c;
         c.item = i.item;
-        for (const Box &b : boxes) {
-            if (b.cb->checkState() == Qt::PartiallyChecked) continue;
-            const bool want = b.cb->checkState() == Qt::Checked;
-            if (want != bool(i.f.access & b.bit)) c.attrs[b.key] = want;
-        }
+        boxes.changes(i.f.access, &c.attrs);
         const QString o = owner->text().trimmed();
         if (!o.isEmpty() && o != QString::number(i.f.owner)) c.attrs["owner"] = o;
-        if (name && !name->text().isEmpty() && name->text() != i.item.path.name()) c.to = i.item.path.parent().child(name->text());
+        if (name && !name->text().isEmpty() && name->text() != i.item.path.name())
+            c.to = i.item.path.parent().child(name->text());
         edit->changes << c;
     }
     return true;

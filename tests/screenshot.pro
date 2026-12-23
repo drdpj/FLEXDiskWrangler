@@ -11,6 +11,7 @@ SOURCES += screenshot.cpp ../src/mainwindow.cpp ../src/mainwindow_open.cpp ../sr
     ../src/flexdisk.cpp ../src/flexdisk_map.cpp ../src/flexdisk_write.cpp ../src/flexvolume.cpp ../src/uniflexfs.cpp \
     ../src/uniflexvolume.cpp \
     ../src/uniflexwrite.cpp
-HEADERS += ../src/mainwindow.h ../src/viewer.h ../src/hostpolicy.h ../src/flextext.h ../src/flexdisk.h \
+HEADERS += ../src/mainwindow.h ../src/attrboxes.h ../src/viewer.h ../src/hostpolicy.h ../src/flextext.h \
+    ../src/flexdisk.h \
     ../src/flexdisk_p.h ../src/flexvolume.h ../src/uniflexfs.h ../src/uniflexvolume.h ../src/uniflexwrite.h
 !include(../core/diskwranglercore.pri): error("core/ is empty: run 'git submodule update --init'")
