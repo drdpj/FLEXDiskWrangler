@@ -86,7 +86,8 @@ core's `ci/installer.iss` since v1.1.1). The details for people are in `core/doc
 build (not tried yet) in `core/docs/building-windows-32bit.md`.
 
 * **Code checks.** `bash core/ci/lint.sh` (the workflow's `lint` job): no compiler warnings, nothing from clazy level 1, and
-  the functions over 100 lines listed. A hint that doesn't fit is silenced on its line, with the reason.
+  no function over 100 lines (one that is still a single thing says why, and is marked NOLINT). A hint that doesn't fit
+  is silenced on its line, with the reason.
 
 ## Test
 ```
