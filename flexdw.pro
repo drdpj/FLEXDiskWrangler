@@ -17,7 +17,8 @@ unix:!macx {
     target.path = $$PREFIX/bin
     INSTALLS += target
 }
-SOURCES += src/cli/main.cpp src/cli/backend.cpp src/flexdisk.cpp src/flexdisk_map.cpp src/flexvolume.cpp \
+SOURCES += src/cli/main.cpp src/cli/backend.cpp src/flexdisk.cpp src/flexdisk_map.cpp src/flexdisk_write.cpp \
+    src/flexvolume.cpp \
     src/uniflexfs.cpp src/uniflexvolume.cpp src/uniflexwrite.cpp src/hostpolicy.cpp
 HEADERS += src/cli/backend.h src/flexdisk.h src/flexdisk_p.h src/flexvolume.h src/uniflexfs.h src/uniflexvolume.h \
     src/uniflexwrite.h src/hostpolicy.h

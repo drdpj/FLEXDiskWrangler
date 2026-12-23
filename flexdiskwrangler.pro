@@ -27,7 +27,8 @@ QMAKE_TARGET_PRODUCT = FLEX Disk Wrangler
 QMAKE_TARGET_DESCRIPTION = FLEX Disk Wrangler
 QMAKE_TARGET_COPYRIGHT = Copyright (C) 2026 Daniel Jameson. Licensed under the GNU GPL v3 or later.
 SOURCES += src/main.cpp src/mainwindow.cpp src/viewer.cpp src/icon.cpp src/hostpolicy.cpp src/flextext.cpp \
-           src/flexdisk.cpp src/flexdisk_map.cpp src/flexvolume.cpp src/uniflexfs.cpp src/uniflexvolume.cpp \
+           src/flexdisk.cpp src/flexdisk_map.cpp src/flexdisk_write.cpp src/flexvolume.cpp src/uniflexfs.cpp \
+           src/uniflexvolume.cpp \
            src/uniflexwrite.cpp
 HEADERS += src/mainwindow.h src/viewer.h src/icon.h src/hostpolicy.h src/flextext.h \
            src/flexdisk.h src/flexdisk_p.h src/flexvolume.h src/uniflexfs.h src/uniflexvolume.h src/uniflexwrite.h
