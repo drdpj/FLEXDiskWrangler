@@ -188,7 +188,7 @@ then `GAME.CMD`), never `disc.dsk:GAME.CMD`.
     flexdw new NEW.DSK --format=flex-40x10 --title=WORK     # a new disc (flexdw new --list: the shapes)
     flexdw ls UNIFLEX.DSK -R                  # a UniFLEX disc's whole tree
     flexdw mkdir UNIFLEX.DSK /work            # a UniFLEX directory
-    flexdw new NEW.DSK --format=uniflex-ds-dd --title=pack  # a new UniFLEX disc
+    flexdw new UNI.DSK --format=uniflex-ds-dd --title=pack  # a new UniFLEX disc
     flexdw map DISC.DSK                       # what each sector holds, a line per track
     flexdw wipe DISC.DSK                      # clear unused space (--fill=00, --keep-deleted)
     flexdw ls DISC.DSK --deleted              # the deleted files, and whether each can come back
