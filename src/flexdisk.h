@@ -236,6 +236,9 @@ private:
     bool takeSector(TS *out, QString *err);                       // FMS LD79A: the first free sector
     bool entrySlot(const File &f, TS *sector, int *index) const;
     bool writeEntry(const TS &sector, int index, const QByteArray &entry, QString *err);
+    bool findSlot(TS *sector, int *index, QString *err) const;    // the parts of writeFile
+    bool growDirectory(TS *sector, QString *err);
+    bool writeSectors(const QVector<TS> &secs, const QByteArray &data, const QVector<QByteArray> &runs, QString *err);
     const File *protectedFile(const QString &name, QString *err) const;   // the file, or null and why (delete / rename)
     dw::device::Linear m_disc;
     Sir m_sir;

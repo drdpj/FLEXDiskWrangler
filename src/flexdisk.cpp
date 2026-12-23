@@ -698,84 +698,66 @@ static QByteArray mapRun(const TS &start, int count) {
     return r;
 }
 
-// FMS open for write (LD9DD), the bytes written (LD715), close (LDAC8).
-bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, bool random, const QDate &date, QString *err) {
-    if (data.isEmpty()) { *err = name + " is empty: FLEX can't hold an empty file"; return false; }
-    if (indexOf(name) >= 0) { *err = name + " already exists"; return false; }
-    const int dataSectors = int((data.size() + DataBytes - 1) / DataBytes);
-    const int n = dataSectors + (random ? 2 : 0);
-
-    // The slot: FLEX's search (LD8D6) remembers the first deleted or never-used slot it meets, and stops at a
-    // never-used one; so it is the first slot that is either.
-    TS slotSector;
-    int slotIndex = -1;
-    for (const TS &ds : std::as_const(m_dirSectors)) {
+// The slot a new file gets: FLEX's search (LD8D6) remembers the first deleted or never-used slot it meets, and stops at
+// a never-used one; so it is the first slot that is either. *index -1: there is none.
+bool Disk::findSlot(TS *sector, int *index, QString *err) const {
+    *index = -1;
+    for (const TS &ds : m_dirSectors) {
         QByteArray b;
         if (!readSector(ds, &b, err)) return false;
-        for (int i = 0; i < EntriesPerDirSector && slotIndex < 0; ++i) {
+        for (int i = 0; i < EntriesPerDirSector; ++i) {
             const quint8 first = uchar(b[16 + i * EntrySize]);
-            if (first == 0 || (first & 0x80)) { slotSector = ds; slotIndex = i; }
+            if (first != 0 && !(first & 0x80)) continue;
+            *sector = ds;
+            *index = i;
+            return true;
         }
-        if (slotIndex >= 0) break;
     }
-    const bool grow = slotIndex < 0;
-    if (n + (grow ? 1 : 0) > m_sir.freeCount) {
-        *err = QString("there isn't room for %1: it needs %2 sector%3%4, and %5 %6 free")
-                   .arg(name, QString::number(n), n == 1 ? "" : "s", grow ? " and one more for the directory" : "",
-                        QString::number(m_sir.freeCount), m_sir.freeCount == 1 ? "is" : "are");
-        return false;
-    }
-    if (n > 0xFFFF) { *err = name + " is too large for a FLEX file"; return false; }
+    return true;
+}
 
-    // No free slot: the directory grows by a sector from the free chain (LDA44), cleared, record number 1, linked from
-    // the last directory sector; the entry goes in its first slot.
-    if (grow) {
-        TS ns;
-        if (!takeSector(&ns, err)) return false;
-        QByteArray fresh(SectorSize, '\0');
-        putU16(&fresh, 2, 1);
-        if (!writeSector(ns, fresh, err)) return false;
-        QByteArray last;
-        if (!readSector(m_dirSectors.last(), &last, err)) return false;
-        putTS(&last, 0, ns);
-        if (!writeSector(m_dirSectors.last(), last, err)) return false;
-        slotSector = ns;
-        slotIndex = 0;
-    }
+// The directory grows by a sector from the free chain (LDA44), cleared, record number 1, linked from the last
+// directory sector.
+bool Disk::growDirectory(TS *sector, QString *err) {
+    if (!takeSector(sector, err)) return false;
+    QByteArray fresh(SectorSize, '\0');
+    putU16(&fresh, 2, 1);
+    if (!writeSector(*sector, fresh, err)) return false;
+    QByteArray last;
+    if (!readSector(m_dirSectors.last(), &last, err)) return false;
+    putTS(&last, 0, *sector);
+    return writeSector(m_dirSectors.last(), last, err);
+}
 
-    // The file's sectors, one at a time from the head of the free chain.
-    QVector<TS> secs;
-    for (int k = 0; k < n; ++k) {
-        TS ts;
-        if (!takeSector(&ts, err)) return false;
-        secs << ts;
-    }
-
-    // A random file's map (LDC48, LDC9D): runs of consecutive data sectors, a run ending at 255 sectors.
+// A random file's map (LDC48, LDC9D): runs of consecutive data sectors, a run ending at 255 sectors. secs: all the
+// file's sectors, the map's two first.
+static QVector<QByteArray> mapRuns(const QVector<TS> &secs, int sectorsPerTrack) {
     QVector<QByteArray> runs;
-    if (random) {
-        TS start = secs[2], prev = secs[2];
-        int count = 1;
-        for (int k = 3; k < n; ++k) {
-            if (secs[k] == nextSector(prev, m_sir.sectors) && count < 255) { count++; prev = secs[k]; continue; }
-            runs << mapRun(start, count);
-            start = prev = secs[k];
-            count = 1;
+    TS start = secs[2], prev = secs[2];
+    int count = 1;
+    for (int k = 3; k < secs.size(); ++k) {
+        if (secs[k] == nextSector(prev, sectorsPerTrack) && count < 255) {
+            count++;
+            prev = secs[k];
+            continue;
         }
         runs << mapRun(start, count);
-        if (runs.size() > MaxMapRuns) {
-            *err = QString("%1 can't be a random file here: its sectors would lie in %2 separate runs, and FLEX's map holds %3")
-                       .arg(name, QString::number(runs.size()), QString::number(MaxMapRuns));
-            return false;
-        }
+        start = prev = secs[k];
+        count = 1;
     }
+    runs << mapRun(start, count);
+    return runs;
+}
 
-    // Each sector cleared, numbered (a random file's map 0, its data from 1; a sequential file's from 1), linked to the
-    // next one taken, the last to 0/0.
-    for (int k = 0; k < n; ++k) {
+// Each sector cleared, numbered (a random file's map 0, its data from 1; a sequential file's from 1), linked to the
+// next one taken, the last to 0/0. runs: a random file's map, else empty.
+bool Disk::writeSectors(const QVector<TS> &secs, const QByteArray &data, const QVector<QByteArray> &runs,
+                        QString *err) {
+    const int mapSectors = runs.isEmpty() ? 0 : 2;
+    for (int k = 0; k < secs.size(); ++k) {
         QByteArray s(SectorSize, '\0');
-        putTS(&s, 0, k + 1 < n ? secs[k + 1] : TS());
-        const int dataIndex = random ? k - 2 : k;
+        putTS(&s, 0, k + 1 < secs.size() ? secs[k + 1] : TS());
+        const int dataIndex = k - mapSectors;
         putU16(&s, 2, dataIndex < 0 ? 0 : dataIndex + 1);
         if (dataIndex >= 0) {
             const QByteArray chunk = data.mid(dataIndex * DataBytes, DataBytes);
@@ -788,16 +770,19 @@ bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, b
         }
         if (!writeSector(secs[k], s, err)) return false;
     }
+    return true;
+}
 
-    // The entry (written by FLEX at open and again at close): name, attributes, both reserved bytes 0, first and last
-    // sector, the count, the random flag (FLEX writes 2), the date.
+// A file's entry (written by FLEX at open and again at close): name, attributes, both reserved bytes 0, first and last
+// sector, the count, the random flag (FLEX writes 2), the date.
+static QByteArray newEntry(const QString &name, quint8 attr, bool random, const QDate &date, const QVector<TS> &secs) {
     QByteArray e = storedName(name);
     e.append(char(attr & ProtectionBits));
     e.append('\0');
     QByteArray tail(EntrySize - 13, '\0');                 // bytes 13-23
     putTS(&tail, 0, secs.first());
     putTS(&tail, 2, secs.last());
-    putU16(&tail, 4, n);
+    putU16(&tail, 4, int(secs.size()));
     tail[6] = char(random ? 2 : 0);
     if (date.isValid()) {
         tail[8] = char(date.month());
@@ -805,7 +790,47 @@ bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, b
         tail[10] = char(date.year() % 100);
     }
     e.append(tail);
-    if (!writeEntry(slotSector, slotIndex, e, err)) return false;
+    return e;
+}
+
+// FMS open for write (LD9DD), the bytes written (LD715), close (LDAC8).
+bool Disk::writeFile(const QString &name, const QByteArray &data, quint8 attr, bool random, const QDate &date,
+                     QString *err) {
+    if (data.isEmpty()) { *err = name + " is empty: FLEX can't hold an empty file"; return false; }
+    if (indexOf(name) >= 0) { *err = name + " already exists"; return false; }
+    const int n = int((data.size() + DataBytes - 1) / DataBytes) + (random ? 2 : 0);
+
+    TS slotSector;
+    int slotIndex;
+    if (!findSlot(&slotSector, &slotIndex, err)) return false;
+    const bool grow = slotIndex < 0;
+    if (n + (grow ? 1 : 0) > m_sir.freeCount) {
+        *err = QString("there isn't room for %1: it needs %2 sector%3%4, and %5 %6 free")
+                   .arg(name, QString::number(n), n == 1 ? "" : "s", grow ? " and one more for the directory" : "",
+                        QString::number(m_sir.freeCount), m_sir.freeCount == 1 ? "is" : "are");
+        return false;
+    }
+    if (n > 0xFFFF) { *err = name + " is too large for a FLEX file"; return false; }
+    if (grow) {
+        if (!growDirectory(&slotSector, err)) return false;
+        slotIndex = 0;
+    }
+
+    QVector<TS> secs;                                        // one at a time from the head of the free chain
+    for (int k = 0; k < n; ++k) {
+        TS ts;
+        if (!takeSector(&ts, err)) return false;
+        secs << ts;
+    }
+    const QVector<QByteArray> runs = random ? mapRuns(secs, m_sir.sectors) : QVector<QByteArray>();
+    if (runs.size() > MaxMapRuns) {
+        *err = QString("%1 can't be a random file here: its sectors would lie in %2 separate runs, "
+                       "and FLEX's map holds %3")
+                   .arg(name, QString::number(runs.size()), QString::number(MaxMapRuns));
+        return false;
+    }
+    if (!writeSectors(secs, data, runs, err)) return false;
+    if (!writeEntry(slotSector, slotIndex, newEntry(name, attr, random, date, secs), err)) return false;
     if (!writeSirFree(err)) return false;
     return reload(err);
 }
