@@ -192,8 +192,8 @@ def mapped(d):
     links go, to its end sector, at most its count (#); the free chain from the SIR's first free sector, to 0/0, off the
     disc or a loop, is free (. all bytes 4-255 alike, o otherwise); a deleted entry (bit 7 of its first byte) whose chain
     from its start reaches its end sector in exactly its count (2 at least for a random file) through free-chain sectors
-    only, and shares no sector with another such entry, owns those sectors (x); sectors after track 0 nothing names are lost (!); other sectors of
-    track 0, -. A sector named twice keeps the first use (in that order)."""
+    only, and shares no sector with another such entry, owns those sectors (x); sectors after track 0 nothing names are
+    lost (!); other sectors of track 0, -. A sector named twice keeps the first use (in that order)."""
     cells = {}
 
     def claim(ts, letter, owner=None):

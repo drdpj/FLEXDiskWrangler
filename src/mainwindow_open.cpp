@@ -196,8 +196,8 @@ void NewDiscDialog::follow() {
     m_boot->setEnabled(!uf);
     m_browse->setEnabled(!uf);
     m_note->setText(uf ? "Laid out as TSC's UniFLEX formatter lays a disc out: a 33rd of the disc for fdns, the root "
-                         "and /.badblocks, no swap space. Block 0, where the formatter puts UniFLEX's bootstrap, is left "
-                         "empty."
+                         "and /.badblocks, no swap space. Block 0, where the formatter puts UniFLEX's bootstrap, is "
+                         "left empty."
                        : "Laid out as FLEX's NEWDISK lays a disc out. FLEX's boot loader is TSC's code, so it is copied "
                          "from a FLEX disc you have (track 0, sectors 1 and 2); without one the disc works under FLEX but "
                          "doesn't start it. Link the loader once FLEX.SYS is on the disc (Tools > Link boot loader to "
