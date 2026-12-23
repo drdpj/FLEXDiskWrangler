@@ -222,120 +222,187 @@ bool Disk::readFile(const File &f, QByteArray *out, QString *err) const {
 
 // ------------------------------------------------------------------------------------------------ check
 
+namespace {
+// One check of a disc: what each part of it finds, and which sector belongs to what.
+class Checker {
+public:
+    Checker(const Disk &disk, dw::fs::Report *r) : m_disk(disk), m_r(*r) {}
+    void directoryChain();
+    void files(const QVector<File> &files);
+    void freeChain();
+    void lostSectors();
+
+private:
+    void claim(const TS &ts, const QString &who);
+    void file(const File &f);
+    void recordNumbers(const File &f, const QVector<TS> &chain);
+    void randomMap(const File &f, const QVector<TS> &chain);
+
+    const Disk &m_disk;
+    dw::fs::Report &m_r;
+    QHash<uint, QString> m_owner;                    // sector -> what uses it
+};
+}
+
+void Checker::claim(const TS &ts, const QString &who) {
+    const uint k = keyOf(ts);
+    if (m_owner.contains(k))
+        m_r.errors << QString("sector %1 belongs to both %2 and %3").arg(ts.toString(), m_owner[k], who);
+    else
+        m_owner[k] = who;
+}
+
+// The directory's own chain.
+void Checker::directoryChain() {
+    TS ts(0, FirstDirSector);
+    QSet<uint> seen;
+    while (!ts.isNull()) {
+        if (!m_disk.inRange(ts)) {
+            m_r.errors << QString("the directory's chain leaves the disc at %1").arg(ts.toString());
+            break;
+        }
+        if (seen.contains(keyOf(ts))) {
+            m_r.errors << QString("the directory's chain loops back to %1").arg(ts.toString());
+            break;
+        }
+        seen.insert(keyOf(ts));
+        claim(ts, "the directory");
+        QByteArray b;
+        QString e;
+        if (!m_disk.readSector(ts, &b, &e)) {
+            m_r.errors << e;
+            break;
+        }
+        ts = tsAt(b, 0);
+    }
+}
+
+void Checker::files(const QVector<File> &files) {
+    QSet<QString> names;
+    for (const File &f : files) {
+        const QString key = f.name.toUpper();
+        if (names.contains(key)) m_r.errors << QString("%1 is in the directory twice").arg(f.name);
+        names.insert(key);
+        if (f.problem.isEmpty()) file(f);
+        else m_r.errors << f.name + ": " + f.problem;
+    }
+}
+
+// A file whose chain can be followed.
+void Checker::file(const File &f) {
+    QVector<TS> chain;
+    QString why;
+    m_disk.chain(f, &chain, &why);
+    for (const TS &ts : std::as_const(chain)) claim(ts, f.name);
+    QByteArray last;
+    QString e;
+    if (m_disk.readSector(f.end, &last, &e) && !tsAt(last, 0).isNull())
+        m_r.warnings << QString("%1: its last sector %2 links on to %3")
+                            .arg(f.name, f.end.toString(), tsAt(last, 0).toString());
+    recordNumbers(f, chain);
+    if (f.isRandom()) randomMap(f, chain);
+    if ((f.month || f.day || f.year) && !f.date().isValid())
+        m_r.warnings << QString("%1: its date %2-%3-%4 is not a date")
+                            .arg(f.name, QString::number(f.month), QString::number(f.day), QString::number(f.year));
+}
+
+// Record numbers: 1, 2, 3 ... for the data; 0 for a random file's map.
+void Checker::recordNumbers(const File &f, const QVector<TS> &chain) {
+    for (int i = 0; i < chain.size(); ++i) {
+        QByteArray b;
+        QString e;
+        if (!m_disk.readSector(chain[i], &b, &e)) break;
+        const int want = i < f.mapSectors() ? 0 : i - f.mapSectors() + 1;
+        if (u16(b, 2) != want) {
+            m_r.warnings << QString("%1: sector %2 has record number %3, not %4")
+                                .arg(f.name, chain[i].toString(), QString::number(u16(b, 2)), QString::number(want));
+            break;
+        }
+    }
+}
+
+// The map: (track, sector, count) runs from byte 4 of the first map sector, covering the data sectors.
+void Checker::randomMap(const File &f, const QVector<TS> &chain) {
+    QByteArray m1, m2;
+    QString e;
+    if (!m_disk.readSector(chain[0], &m1, &e) || !m_disk.readSector(chain[1], &m2, &e)) return;
+    const QByteArray map = m1.mid(4) + m2.mid(4);
+    QVector<TS> listed;
+    for (int p = 0; p + 2 < map.size() && listed.size() < f.dataSectors(); p += 3) {
+        TS ts = tsAt(map, p);
+        const int n = uchar(map[p + 2]);
+        if (ts.isNull() || n == 0) break;
+        for (int k = 0; k < n && m_disk.inRange(ts); ++k) {
+            listed << ts;
+            if (++ts.s > m_disk.sir().sectors) {
+                ts.s = 1;
+                ts.t++;
+            }
+        }
+    }
+    if (listed != chain.mid(f.mapSectors()))
+        m_r.warnings << QString("%1: its random-access map doesn't list its sectors as its chain does").arg(f.name);
+}
+
+// The free chain, from the SIR's first free sector to its last.
+void Checker::freeChain() {
+    const Sir &sir = m_disk.sir();
+    TS ts = sir.firstFree, last;
+    QSet<uint> seen;
+    int n = 0;
+    while (!ts.isNull()) {
+        if (!m_disk.inRange(ts)) {
+            m_r.errors << QString("the free chain leaves the disc at %1").arg(ts.toString());
+            return;
+        }
+        if (seen.contains(keyOf(ts))) {
+            m_r.errors << QString("the free chain loops back to %1 after %2 sectors").arg(ts.toString()).arg(n);
+            return;
+        }
+        seen.insert(keyOf(ts));
+        claim(ts, "the free chain");
+        n++;
+        last = ts;
+        QByteArray b;
+        QString e;
+        if (!m_disk.readSector(ts, &b, &e)) {
+            m_r.errors << e;
+            return;
+        }
+        ts = tsAt(b, 0);
+    }
+    if (n != sir.freeCount)
+        m_r.errors << QString("the SIR says %1 sectors are free; the free chain holds %2").arg(sir.freeCount).arg(n);
+    if (n > 0 && last != sir.lastFree)
+        m_r.errors << QString("the free chain ends at %1, not at the SIR's last free sector %2")
+                          .arg(last.toString(), sir.lastFree.toString());
+    if (n == 0 && !sir.lastFree.isNull())
+        m_r.warnings << QString("the free chain is empty but the SIR's last free sector is %1")
+                            .arg(sir.lastFree.toString());
+}
+
+// Sectors after track 0 that nothing uses.
+void Checker::lostSectors() {
+    int lost = 0;
+    for (int t = 1; t <= m_disk.sir().lastTrack; ++t)
+        for (int s = 1; s <= m_disk.sir().sectors; ++s)
+            if (!m_owner.contains(keyOf(TS(t, s)))) lost++;
+    if (lost)
+        m_r.warnings << QString("%1 sector%2 after track 0 belong%3 to no file and aren't free")
+                            .arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "s" : "");
+}
+
 dw::fs::Report Disk::check() const {
     dw::fs::Report r;
-    if (!isAttached()) { r.errors << "no disc"; return r; }
-    QHash<uint, QString> owner;                      // sector -> what uses it
-    auto claim = [&](const TS &ts, const QString &who) {
-        const uint k = keyOf(ts);
-        if (owner.contains(k)) r.errors << QString("sector %1 belongs to both %2 and %3").arg(ts.toString(), owner[k], who);
-        else owner[k] = who;
-    };
-
-    // the directory's own chain
-    {
-        TS ts(0, FirstDirSector);
-        QSet<uint> seen;
-        while (!ts.isNull()) {
-            if (!inRange(ts)) { r.errors << QString("the directory's chain leaves the disc at %1").arg(ts.toString()); break; }
-            if (seen.contains(keyOf(ts))) { r.errors << QString("the directory's chain loops back to %1").arg(ts.toString()); break; }
-            seen.insert(keyOf(ts));
-            claim(ts, "the directory");
-            QByteArray b;
-            QString e;
-            if (!readSector(ts, &b, &e)) { r.errors << e; break; }
-            ts = tsAt(b, 0);
-        }
+    if (!isAttached()) {
+        r.errors << "no disc";
+        return r;
     }
-
-    // the files
-    QHash<QString, int> names;
-    for (const File &f : m_files) {
-        const QString key = f.name.toUpper();
-        if (names.contains(key)) r.errors << QString("%1 is in the directory twice").arg(f.name);
-        names[key]++;
-        if (!f.problem.isEmpty()) { r.errors << f.name + ": " + f.problem; continue; }
-        QVector<TS> c;
-        QString why;
-        chain(f, &c, &why);
-        for (const TS &ts : std::as_const(c)) claim(ts, f.name);
-        QByteArray last;
-        QString e;
-        if (readSector(f.end, &last, &e) && !tsAt(last, 0).isNull())
-            r.warnings << QString("%1: its last sector %2 links on to %3").arg(f.name, f.end.toString(), tsAt(last, 0).toString());
-        // record numbers: 1, 2, 3 ... for the data; 0 for a random file's map
-        for (int i = 0; i < c.size(); ++i) {
-            QByteArray b;
-            if (!readSector(c[i], &b, &e)) break;
-            const int want = i < f.mapSectors() ? 0 : i - f.mapSectors() + 1;
-            if (u16(b, 2) != want) {
-                r.warnings << QString("%1: sector %2 has record number %3, not %4")
-                                  .arg(f.name, c[i].toString(), QString::number(u16(b, 2)), QString::number(want));
-                break;
-            }
-        }
-        if (f.isRandom()) {
-            // the map: (track, sector, count) runs from byte 4 of the first map sector, covering the data sectors
-            QByteArray m1, m2;
-            if (readSector(c[0], &m1, &e) && readSector(c[1], &m2, &e)) {
-                const QByteArray map = m1.mid(4) + m2.mid(4);
-                QVector<TS> listed;
-                for (int p = 0; p + 2 < map.size() && listed.size() < f.dataSectors(); p += 3) {
-                    TS ts = tsAt(map, p);
-                    int n = uchar(map[p + 2]);
-                    if (ts.isNull() || n == 0) break;
-                    for (int k = 0; k < n && inRange(ts); ++k) {
-                        listed << ts;
-                        if (++ts.s > m_sir.sectors) { ts.s = 1; ts.t++; }
-                    }
-                }
-                if (listed != c.mid(f.mapSectors()))
-                    r.warnings << QString("%1: its random-access map doesn't list its sectors as its chain does").arg(f.name);
-            }
-        }
-        if (f.month || f.day || f.year) {
-            if (!f.date().isValid())
-                r.warnings << QString("%1: its date %2-%3-%4 is not a date")
-                                  .arg(f.name, QString::number(f.month), QString::number(f.day),
-                                       QString::number(f.year));
-        }
-    }
-
-    // the free chain, from the SIR's first free sector to its last
-    {
-        TS ts = m_sir.firstFree;
-        QSet<uint> seen;
-        int n = 0;
-        TS last;
-        bool broken = false;
-        while (!ts.isNull()) {
-            if (!inRange(ts)) { r.errors << QString("the free chain leaves the disc at %1").arg(ts.toString()); broken = true; break; }
-            if (seen.contains(keyOf(ts))) { r.errors << QString("the free chain loops back to %1 after %2 sectors").arg(ts.toString()).arg(n); broken = true; break; }
-            seen.insert(keyOf(ts));
-            claim(ts, "the free chain");
-            n++;
-            last = ts;
-            QByteArray b;
-            QString e;
-            if (!readSector(ts, &b, &e)) { r.errors << e; broken = true; break; }
-            ts = tsAt(b, 0);
-        }
-        if (!broken) {
-            if (n != m_sir.freeCount)
-                r.errors << QString("the SIR says %1 sectors are free; the free chain holds %2").arg(m_sir.freeCount).arg(n);
-            if (n > 0 && last != m_sir.lastFree)
-                r.errors << QString("the free chain ends at %1, not at the SIR's last free sector %2").arg(last.toString(), m_sir.lastFree.toString());
-            if (n == 0 && !m_sir.lastFree.isNull())
-                r.warnings << QString("the free chain is empty but the SIR's last free sector is %1").arg(m_sir.lastFree.toString());
-        }
-    }
-
-    // sectors after track 0 that nothing uses
-    int lost = 0;
-    for (int t = 1; t <= m_sir.lastTrack; ++t)
-        for (int s = 1; s <= m_sir.sectors; ++s)
-            if (!owner.contains(keyOf(TS(t, s)))) lost++;
-    if (lost) r.warnings << QString("%1 sector%2 after track 0 belong%3 to no file and aren't free").arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "s" : "");
+    Checker c(*this, &r);
+    c.directoryChain();
+    c.files(m_files);
+    c.freeChain();
+    c.lostSectors();
     return r;
 }
 
