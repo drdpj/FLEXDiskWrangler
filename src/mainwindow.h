@@ -134,6 +134,7 @@ private slots:
 
 private:
     bool uniflexProperties(const QVector<Item> &items, PropertiesEdit *edit);
+    QStringList uniflexFacts(const QVector<Item> &items, QVector<Item> *found, QVector<UniFlex::Fdn> *fdns) const;
     bool acceptEdit(QDialog *d, QVBoxLayout *lay, bool canWrite);
     bool uniflexVolume(VolumeEdit *edit);
     void uniflexInfo();
