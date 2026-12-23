@@ -547,26 +547,36 @@ dw::app::AppInfo appInfo(const QString &version) {
 // The shapes of the sample discs and TSC's formats (docs/disc-format.md): FLEX numbers a cylinder's sectors on both
 // sides as one track. A double-density disc's track 0 is single density (the Adaptation Guide, Appendix B, note 1),
 // with fewer sectors; the image pads it to the full track, as the sample EFORTH's is.
-QVector<dw::fs::Preset> presets() {
+static QVector<dw::fs::Preset> flexPresets() {
     struct Shape { int tracks, sectors, track0, heads; const char *what, *seen; };
     const Shape shapes[] = {
-        {35, 10, 10, 1, "5.25\" single-sided, single density, 35 tracks", "TSC's 5.25\" distribution format; the shape of the sample discs FLEX2_A, FLEX2_B, FL2_0SWT, FLEX2-01, ABASIC_1"},
-        {40, 10, 10, 1, "5.25\" single-sided, single density, 40 tracks", "A TSC format; the shape of the sample discs SYS900, D_MAN_1, DMDR_SC1"},
-        {35, 18, 10, 1, "5.25\" single-sided, double density, 35 tracks", "The shape of the sample disc EFORTH (track 0 single density, 10 sectors)"},
+        {35, 10, 10, 1, "5.25\" single-sided, single density, 35 tracks",
+         "TSC's 5.25\" distribution format; the shape of the sample discs FLEX2_A, FLEX2_B, FL2_0SWT, FLEX2-01, "
+         "ABASIC_1"},
+        {40, 10, 10, 1, "5.25\" single-sided, single density, 40 tracks",
+         "A TSC format; the shape of the sample discs SYS900, D_MAN_1, DMDR_SC1"},
+        {35, 18, 10, 1, "5.25\" single-sided, double density, 35 tracks",
+         "The shape of the sample disc EFORTH (track 0 single density, 10 sectors)"},
         {35, 20, 20, 2, "5.25\" double-sided, single density, 35 tracks", "A TSC format"},
-        {40, 20, 20, 2, "5.25\" double-sided, single density, 40 tracks", "A TSC format; the shape of the sample disc DSTAR23"},
-        {40, 36, 36, 2, "5.25\" double-sided, double density, 40 tracks", "The shape of the sample discs FLX505, FLX503TX (track 0 double density too)"},
-        {77, 15, 15, 1, "8\" single-sided, single density, 77 tracks", "TSC's 8\" distribution format; the shape of the sample disc C009"},
-        {77, 26, 15, 1, "8\" single-sided, double density, 77 tracks", "A TSC format (track 0 single density, 15 sectors)"},
+        {40, 20, 20, 2, "5.25\" double-sided, single density, 40 tracks",
+         "A TSC format; the shape of the sample disc DSTAR23"},
+        {40, 36, 36, 2, "5.25\" double-sided, double density, 40 tracks",
+         "The shape of the sample discs FLX505, FLX503TX (track 0 double density too)"},
+        {77, 15, 15, 1, "8\" single-sided, single density, 77 tracks",
+         "TSC's 8\" distribution format; the shape of the sample disc C009"},
+        {77, 26, 15, 1, "8\" single-sided, double density, 77 tracks",
+         "A TSC format (track 0 single density, 15 sectors)"},
         {77, 30, 30, 2, "8\" double-sided, single density, 77 tracks", "A TSC format"},
-        {77, 52, 30, 2, "8\" double-sided, double density, 77 tracks", "A TSC format (track 0 single density, 30 sectors)"},
+        {77, 52, 30, 2, "8\" double-sided, double density, 77 tracks",
+         "A TSC format (track 0 single density, 30 sectors)"},
     };
     QVector<dw::fs::Preset> out;
     for (const Shape &s : shapes) {
         dw::fs::Preset p;
         p.id = QString("flex-%1x%2").arg(s.tracks).arg(s.sectors);
         const qint64 bytes = qint64(s.tracks) * s.sectors * SectorSize;
-        p.name = QString("FLEX, %1 tracks of %2 sectors (%3, %4K)").arg(s.tracks).arg(s.sectors).arg(s.what).arg(bytes / 1024.0, 0, 'f', bytes % 1024 ? 1 : 0);
+        p.name = QString("FLEX, %1 tracks of %2 sectors (%3, %4K)")
+                     .arg(s.tracks).arg(s.sectors).arg(s.what).arg(bytes / 1024.0, 0, 'f', bytes % 1024 ? 1 : 0);
         p.fsId = "flex";
         p.source = "flex";
         p.cylinders = s.tracks;
@@ -574,68 +584,74 @@ QVector<dw::fs::Preset> presets() {
         p.sectors = s.sectors / s.heads;
         p.sectorSize = SectorSize;
         p.bytes = quint64(bytes);
-        p.containers = QStringList{"raw"};
         p.suffix = "dsk";
         p.doubleSided = s.heads == 2;
         p.titleWhat = "Volume name";
         p.titleMax = VolumeNameLength;
         p.notes = QString("%1.").arg(s.seen);
         if (s.track0 < s.sectors)
-            p.notes += QString(" The image pads track 0 to %1 sectors; the directory ends at sector %2.").arg(s.sectors).arg(s.track0);
+            p.notes += QString(" The image pads track 0 to %1 sectors; the directory ends at sector %2.")
+                           .arg(s.sectors).arg(s.track0);
         p.extra["tracks"] = s.tracks;
         p.extra["sectors"] = s.sectors;
         p.extra["track0"] = s.track0;
         // the disc it is (TSC's 6809 FLEX Adaptation Guide, Appendix B): single density 10 sectors a side on 5.25"
         // discs and 15 on 8", double density 18 and 26; 250 kbit/s on 5.25" discs, 500 on 8"; a double-density disc's
         // track 0 single density, unless (40 x 36, the sample discs' shape) it is double density too
-        const int perSide = s.sectors / s.heads;
         const bool eight = s.tracks == 77;
-        p.extra["fm"] = perSide == (eight ? 15 : 10);
+        p.extra["fm"] = p.sectors == (eight ? 15 : 10);
         p.extra["rate"] = eight ? 500 : 250;
         p.containers = QStringList{"raw", "imd", "edsk"};
         if (s.track0 == s.sectors) p.containers << "dsk";            // a standard DSK file's tracks are all one size
         out << p;
     }
-    // UniFLEX: the 8" floppies TSC's formatter makes (formatfd's FD-SS, FD-SD, FD-DS, FD-DD: 77 cylinders, 8 blocks of
-    // 512 a side single density, 16 double), laid out as it lays them out, with no swap space and no bootstrap.
-    struct UShape { int heads, sectors; quint8 density, sides; const char *id, *what, *seen; };
-    const UShape ushapes[] = {
+    return out;
+}
+
+// The 8" floppies TSC's formatter makes (formatfd's FD-SS, FD-SD, FD-DS, FD-DD: 77 cylinders, 8 blocks of 512 a side
+// single density, 16 double), laid out as it lays them out, with no swap space and no bootstrap.
+static QVector<dw::fs::Preset> uniflexPresets() {
+    struct Shape { int heads, sectors; quint8 density, sides; const char *id, *what, *seen; };
+    const Shape shapes[] = {
         {1, 8, 0, 0, "uniflex-ss-sd", "8\" single-sided, single density", "The shape of the sample sssd8inch"},
         {1, 16, 1, 0, "uniflex-ss-dd", "8\" single-sided, double density", "The shape of the sample ssdd8inch"},
         {2, 8, 0, 1, "uniflex-ds-sd", "8\" double-sided, single density", "The shape of the sample dssd8inch"},
-        {2, 16, 1, 1, "uniflex-ds-dd", "8\" double-sided, double density", "The shape of the sample dsdd8inch (and, with swap space, fd0)"},
+        {2, 16, 1, 1, "uniflex-ds-dd", "8\" double-sided, double density",
+         "The shape of the sample dsdd8inch (and, with swap space, fd0)"},
     };
-    for (const UShape &u : ushapes) {
+    QVector<dw::fs::Preset> out;
+    for (const Shape &s : shapes) {
         dw::fs::Preset p;
-        p.id = u.id;
-        const qint64 blocks = qint64(77) * u.heads * u.sectors;
-        p.name = QString("UniFLEX, %1 blocks (%2, %3K)").arg(blocks).arg(u.what).arg(blocks / 2);
+        p.id = s.id;
+        const qint64 blocks = qint64(77) * s.heads * s.sectors;
+        p.name = QString("UniFLEX, %1 blocks (%2, %3K)").arg(blocks).arg(s.what).arg(blocks / 2);
         p.fsId = "uniflex";
         p.source = "flex";
         p.cylinders = 77;
-        p.heads = u.heads;
-        p.sectors = u.sectors;
+        p.heads = s.heads;
+        p.sectors = s.sectors;
         p.sectorSize = UniFlex::BlockSize;
         p.bytes = quint64(blocks * UniFlex::BlockSize);
-        p.containers = QStringList{"raw"};
+        p.containers = QStringList{"raw", "imd", "edsk", "dsk"};
         p.suffix = "dsk";
-        p.doubleSided = u.heads == 2;
+        p.doubleSided = s.heads == 2;
         p.titleWhat = "Pack name";
         p.titleMax = UniFlex::NameLength;
         p.notes = QString("%1, laid out as TSC's formatter lays a disc out: %2 blocks of fdns, no swap space, no bootstrap.")
-                      .arg(u.seen).arg(blocks / 33);
+                      .arg(s.seen).arg(blocks / 33);
         p.extra["tracks"] = 77;
-        p.extra["sectors"] = u.heads * u.sectors;              // a cylinder's blocks, as a FLEX preset counts its track
-        p.extra["track0"] = u.heads * u.sectors;
-        p.extra["density"] = u.density;
-        p.extra["sides"] = u.sides;
-        p.extra["fm"] = u.density == 0;                         // one density throughout (TSC's floppy driver)
+        p.extra["sectors"] = s.heads * s.sectors;              // a cylinder's blocks, as a FLEX preset counts its track
+        p.extra["track0"] = s.heads * s.sectors;
+        p.extra["density"] = s.density;
+        p.extra["sides"] = s.sides;
+        p.extra["fm"] = s.density == 0;                         // one density throughout (TSC's floppy driver)
         p.extra["rate"] = 500;
-        p.containers = QStringList{"raw", "imd", "edsk", "dsk"};
         out << p;
     }
     return out;
 }
+
+QVector<dw::fs::Preset> presets() { return flexPresets() + uniflexPresets(); }
 
 void addPresets() {
     dw::fs::presets().removeSource("flex");
