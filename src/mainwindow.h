@@ -135,6 +135,7 @@ private:
     bool uniflexProperties(const QVector<Item> &items, PropertiesEdit *edit);
     bool uniflexVolume(VolumeEdit *edit);
     void uniflexInfo();
+    static QString containerLine(const dw::device::Container &c);     // Disc information's line for the image file
     void decorateUniflexRow(QTreeWidgetItem *row, const dw::fs::Entry &e) const;
     Flex::OpenedDisc m_doc;
     QString m_notFlex;                 // why the open file wasn't read (the status line says it)

@@ -26,7 +26,8 @@ unix:!macx {
 QMAKE_TARGET_PRODUCT = FLEX Disk Wrangler
 QMAKE_TARGET_DESCRIPTION = FLEX Disk Wrangler
 QMAKE_TARGET_COPYRIGHT = Copyright (C) 2026 Daniel Jameson. Licensed under the GNU GPL v3 or later.
-SOURCES += src/main.cpp src/mainwindow.cpp src/mainwindow_open.cpp src/mainwindow_files.cpp src/viewer.cpp \
+SOURCES += src/main.cpp src/mainwindow.cpp src/mainwindow_open.cpp src/mainwindow_files.cpp \
+    src/mainwindow_uniflex.cpp src/viewer.cpp \
     src/icon.cpp src/hostpolicy.cpp \
     src/flextext.cpp \
            src/flexdisk.cpp src/flexdisk_map.cpp src/flexdisk_write.cpp src/flexvolume.cpp src/uniflexfs.cpp \
