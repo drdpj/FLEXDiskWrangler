@@ -367,8 +367,9 @@ void Checker::lostSectors() {
         for (int s = 1; s <= m_disk.sir().sectors; ++s)
             if (!m_owner.contains(keyOf(TS(t, s)))) lost++;
     if (lost)
-        m_r.warnings << QString("%1 sector%2 after track 0 belong%3 to no file and aren't free")
-                            .arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "s" : "");
+        m_r.warnings << QString("%1 sector%2 after track 0 belong%3 to no file and %4 free")
+                            .arg(lost)
+                            .arg(lost == 1 ? "" : "s", lost == 1 ? "s" : "", lost == 1 ? "isn't" : "aren't");
 }
 
 dw::fs::Report Disk::check() const {

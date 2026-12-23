@@ -19,7 +19,7 @@
         "info": [
         ],
         "warnings": [
-            "1 sector after track 0 belongs to no file and aren't free"
+            "1 sector after track 0 belongs to no file and isn't free"
         ]
     },
     "saved": false,
