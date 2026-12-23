@@ -85,6 +85,66 @@ QVector<TS> Disk::freeChain() const {
 
 // ------------------------------------------------------------------------------------------------ undelete
 
+// Follows a deleted entry's chain, as far as it runs through free sectors: d.chain, and in d.why what is wrong with
+// it, if anything. holder: the file (or the directory) holding a sector.
+void Disk::followDeleted(const QSet<uint> &free, const QHash<uint, QString> &holder, DeletedFile *d) const {
+    const TS start = tsAt(d->entry, 13), end = tsAt(d->entry, 15);
+    const int count = u16(d->entry, 17);
+    if (count <= 0 || start.isNull()) {
+        d->why = "its entry names no sectors (FLEX marks a file deleted when nothing was written to it)";
+        return;
+    }
+    QSet<uint> seen;
+    for (TS ts = start;;) {
+        const uint k = keyOf(ts);
+        const int n = d->chain.size();
+        if (ts.isNull()) d->why = QString("its chain ends after %1 of its %2 sectors").arg(n).arg(count);
+        else if (!inRange(ts)) d->why = QString("its chain leaves the disc at sector %1").arg(ts.toString());
+        else if (!free.contains(k))
+            d->why = holder.contains(k) ? QString("sector %1 is now part of %2").arg(ts.toString(), holder.value(k))
+                                        : QString("sector %1 is no longer free").arg(ts.toString());
+        else if (seen.contains(k)) d->why = QString("its chain loops at sector %1").arg(ts.toString());
+        if (!d->why.isEmpty()) return;
+        seen.insert(k);
+        d->chain << ts;
+        if (ts == end) {
+            if (!roomForMap(count, uchar(d->entry[19]) != 0)) d->why = NoRoomForMap;
+            else if (n + 1 != count)
+                d->why = QString("its chain reaches its last sector %1 after %2 sectors, not its %3")
+                             .arg(end.toString()).arg(n + 1).arg(count);
+            return;
+        }
+        if (n + 1 == count) {
+            d->why = QString("its chain doesn't reach its last sector %1 in its %2 sectors")
+                         .arg(end.toString()).arg(count);
+            return;
+        }
+        QByteArray b;
+        QString e;
+        if (!readSector(ts, &b, &e)) { d->why = "sector " + ts.toString() + " can't be read"; return; }
+        ts = tsAt(b, 0);
+    }
+}
+
+// A sector two deleted entries both reach: neither can be told to be its.
+static void refuseShared(QVector<Disk::DeletedFile> *files) {
+    QHash<uint, int> claims;
+    for (const Disk::DeletedFile &d : std::as_const(*files))
+        if (d.why.isEmpty()) for (const TS &ts : d.chain) claims[keyOf(ts)]++;
+    for (Disk::DeletedFile &d : *files) {
+        if (!d.why.isEmpty()) continue;
+        for (int k = 0; k < files->size() && d.why.isEmpty(); ++k) {
+            const Disk::DeletedFile &o = files->at(k);
+            if (&o == &d || !o.why.isEmpty()) continue;
+            for (const TS &ts : std::as_const(d.chain))
+                if (claims.value(keyOf(ts)) > 1 && o.chain.contains(ts)) {
+                    d.why = QString("sector %1 is also reached from the deleted %2").arg(ts.toString(), o.name);
+                    break;
+                }
+        }
+    }
+}
+
 QVector<Disk::DeletedFile> Disk::deletedFiles() const {
     QVector<DeletedFile> out;
     if (!isAttached()) return out;
@@ -99,7 +159,6 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
         for (const TS &ts : std::as_const(c)) owner.insert(keyOf(ts), f.name);
     }
     for (const TS &ts : m_dirSectors) owner.insert(keyOf(ts), "the directory");
-    QHash<uint, int> claims;
     for (const TS &ds : m_dirSectors) {
         QByteArray b;
         QString e;
@@ -112,56 +171,11 @@ QVector<Disk::DeletedFile> Disk::deletedFiles() const {
             d.index = i;
             d.entry = en;
             d.name = "?" + entryName(en).mid(1);
-            const TS start = tsAt(en, 13), end = tsAt(en, 15);
-            const int count = u16(en, 17);
-            if (count <= 0 || start.isNull()) {
-                d.why = "its entry names no sectors (FLEX marks a file deleted when nothing was written to it)";
-                out << d;
-                continue;
-            }
-            QSet<uint> seen;
-            for (TS ts = start; d.why.isEmpty();) {
-                const int n = d.chain.size();
-                if (ts.isNull()) d.why = QString("its chain ends after %1 of its %2 sectors").arg(n).arg(count);
-                else if (!inRange(ts)) d.why = QString("its chain leaves the disc at sector %1").arg(ts.toString());
-                else if (!freeSet.contains(keyOf(ts)))
-                    d.why = owner.contains(keyOf(ts)) ? QString("sector %1 is now part of %2").arg(ts.toString(), owner.value(keyOf(ts)))
-                                                      : QString("sector %1 is no longer free").arg(ts.toString());
-                else if (seen.contains(keyOf(ts))) d.why = QString("its chain loops at sector %1").arg(ts.toString());
-                if (!d.why.isEmpty()) break;
-                seen.insert(keyOf(ts));
-                d.chain << ts;
-                if (ts == end) {
-                    if (!roomForMap(count, uchar(en[19]) != 0)) d.why = NoRoomForMap;
-                    else if (d.chain.size() != count)
-                        d.why = QString("its chain reaches its last sector %1 after %2 sectors, not its %3").arg(end.toString()).arg(d.chain.size()).arg(count);
-                    break;
-                }
-                if (d.chain.size() == count) {
-                    d.why = QString("its chain doesn't reach its last sector %1 in its %2 sectors").arg(end.toString()).arg(count);
-                    break;
-                }
-                QByteArray sb;
-                if (!readSector(ts, &sb, &e)) { d.why = "sector " + ts.toString() + " can't be read"; break; }
-                ts = tsAt(sb, 0);
-            }
-            if (d.why.isEmpty()) for (const TS &ts : std::as_const(d.chain)) claims[keyOf(ts)]++;
+            followDeleted(freeSet, owner, &d);
             out << d;
         }
     }
-    // a sector two deleted entries both reach: neither can be told to be its
-    for (DeletedFile &d : out) {
-        if (!d.why.isEmpty()) continue;
-        for (int k = 0; k < out.size() && d.why.isEmpty(); ++k) {
-            const DeletedFile &o = out[k];
-            if (&o == &d || !o.why.isEmpty()) continue;
-            for (const TS &ts : std::as_const(d.chain))
-                if (claims.value(keyOf(ts)) > 1 && o.chain.contains(ts)) {
-                    d.why = QString("sector %1 is also reached from the deleted %2").arg(ts.toString(), o.name);
-                    break;
-                }
-        }
-    }
+    refuseShared(&out);
     return out;
 }
 

@@ -38,6 +38,8 @@
 
 #include <QByteArray>
 #include <QDate>
+#include <QHash>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -228,6 +230,7 @@ public:
 
 private:
     bool readDirectory(QString *err);
+    void followDeleted(const QSet<uint> &free, const QHash<uint, QString> &holder, DeletedFile *d) const;
     QVector<TS> freeChain() const;                                // to 0/0, or where it leaves the disc or loops
     qint64 offsetOf(const TS &ts) const {
         return (ts.t == 0 ? qint64(ts.s - 1) : m_t0 + qint64(ts.t - 1) * m_sir.sectors + ts.s - 1) * SectorSize;
