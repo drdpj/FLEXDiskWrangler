@@ -202,7 +202,8 @@ are those of the other Disk Wranglers' console programs
 ## Limitations
 * TeleDisk images can be read but not saved as TeleDisk (Save As makes an ImageDisk, DSK or raw copy).
 * OS-9 discs are recognised and named, not opened.
-* Deleted files can't be recovered yet (FLEX leaves their chains until the sectors are reused).
+* A deleted FLEX file can be put back only while its chain is still whole on the free chain; a removed UniFLEX file can't
+  be.
 * The program carries no boot loader: a new disc works under FLEX but doesn't start it until a loader is copied from
   a FLEX system disc you have.
 * A disc with errors opens read-only; several of the surviving UniFLEX images were copied from running systems and
