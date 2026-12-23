@@ -2,6 +2,7 @@
 # Names holding %1 to %9 (core v1.13.2, deliberate change 23): each message must show them as they are.
 mkdir -p host
 printf 'one' > host/ONE.TXT; printf 'two' > host/TWO.TXT; printf 'three' > host/THREE.TXT
+touch -d '2026-12-22 12:00' host/ONE.TXT host/TWO.TXT host/THREE.TXT  # 3.json holds this date
 "$TOOL" new img.dsk --format=flex-40x10 '--title=L%1%2' --quiet
 "$TOOL" put img.dsk host/ONE.TXT host/TWO.TXT host/THREE.TXT / --quiet
 "$TOOL" rm img.dsk TWO.TXT THREE.TXT --quiet
