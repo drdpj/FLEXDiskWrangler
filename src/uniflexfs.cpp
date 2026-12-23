@@ -225,69 +225,89 @@ bool Fs::reload(QString *err) {
     m_fdns.reserve(m_sir.fdnCount());
     for (int i = 0; i < m_sir.fdnCount(); ++i) m_fdns << Fdn::parse(list.mid(i * FdnSize, FdnSize), i + 1);
     m_refs.fill(0, m_fdns.size());
-    const Fdn &root = m_fdns[0];
-    if (root.mode != (Busy | Directory)) { *err = "the root (fdn 1) isn't a directory"; return false; }
+    if (m_fdns[0].mode != (Busy | Directory)) { *err = "the root (fdn 1) isn't a directory"; return false; }
 
-    Node r;
-    r.fdn = RootFdn;
-    m_nodes << r;
+    Node root;
+    root.fdn = RootFdn;
+    m_nodes << root;
     QSet<int> dirsSeen{RootFdn};
-    auto path = [this](int node) { return printable("/" + pathOf(node).join('/')); };
-    for (int at = 0; at < m_nodes.size(); ++at) {
-        if (!m_nodes[at].problem.isEmpty()) continue;
-        const Fdn *f = fdn(m_nodes[at].fdn);
-        if (!f || !f->isDir()) continue;
-        QVector<QPair<int, QByteArray>> entries;
-        if (!readDir(*f, &entries, &why)) { m_nodes[at].problem = "the directory can't be read: " + why; continue; }
-        bool dot = false, dotdot = false;
-        const int parentFdn = at == 0 ? RootFdn : m_nodes[m_nodes[at].parent].fdn;
-        QSet<QByteArray> names;
-        for (const auto &e : std::as_const(entries)) {
-            if (e.first <= m_fdns.size()) m_refs[e.first - 1]++;
-            if (e.second == ".") {
-                if (e.first != f->number)
-                    m_treeErrors << QString("%1: its . names fdn %2, not itself (%3)")
-                                        .arg(path(at), QString::number(e.first), QString::number(f->number));
-                dot = true;
-                continue;
-            }
-            if (e.second == "..") {
-                if (e.first != parentFdn)
-                    m_treeErrors << QString("%1: its .. names fdn %2, not its parent (%3)")
-                                        .arg(path(at), QString::number(e.first), QString::number(parentFdn));
-                dotdot = true;
-                continue;
-            }
-            Node n;
-            n.name = QString::fromLatin1(e.second);
-            n.fdn = e.first;
-            n.parent = at;
-            const int idx = m_nodes.size();
-            m_nodes[at].kids << idx;
-            m_nodes << n;
-            if (names.contains(e.second)) m_treeErrors << QString("%1: the name is in its directory twice").arg(path(idx));
-            names.insert(e.second);
-            bool odd = e.second.isEmpty();
-            for (char c : e.second) if (uchar(c) < 0x20 || uchar(c) >= 0x7F || c == '/') odd = true;
-            if (odd) m_treeWarnings << QString("%1: a name with characters other than printable ASCII").arg(path(idx));
-            Node &me = m_nodes[idx];
-            const Fdn *g = fdn(e.first);
-            if (!g) { me.problem = QString("its entry names fdn %1, beyond the fdn list (%2 fdns)").arg(e.first).arg(m_fdns.size()); continue; }
-            if (!g->busy()) { me.problem = QString("its entry names fdn %1, which is free").arg(e.first); continue; }
-            if (!g->knownType()) { me.problem = QString("fdn %1 has an unknown type (%2)").arg(e.first).arg(g->typeText()); continue; }
-            if (g->isDir()) {
-                ++m_dirs;
-                if (dirsSeen.contains(e.first)) { me.problem = QString("a directory (fdn %1) already named in another place").arg(e.first); continue; }
-                dirsSeen.insert(e.first);
-            } else {
-                ++m_files;
-                if (!blocksOf(*g, nullptr, nullptr, nullptr, &why)) me.problem = why;
-            }
-        }
-        if (!dot) m_treeErrors << QString("%1: no . entry").arg(path(at));
-        if (!dotdot) m_treeErrors << QString("%1: no .. entry").arg(path(at));
-    }
+    for (int at = 0; at < m_nodes.size(); ++at) readEntries(at, &dirsSeen);
     return true;
+}
+
+QString Fs::shownPath(int node) const { return printable("/" + pathOf(node).join('/')); }
+
+// The entries of a directory that can be read: its . and .. checked, each other one added to the tree. at: its node
+// (not a directory: nothing to do). dirsSeen: the fdns of the directories named so far.
+void Fs::readEntries(int at, QSet<int> *dirsSeen) {
+    if (!m_nodes[at].problem.isEmpty()) return;
+    const Fdn *f = fdn(m_nodes[at].fdn);
+    if (!f || !f->isDir()) return;
+    QVector<QPair<int, QByteArray>> entries;
+    QString why;
+    if (!readDir(*f, &entries, &why)) { m_nodes[at].problem = "the directory can't be read: " + why; return; }
+    bool dot = false, dotdot = false;
+    const int parentFdn = at == 0 ? RootFdn : m_nodes[m_nodes[at].parent].fdn;
+    QSet<QByteArray> names;
+    for (const auto &e : std::as_const(entries)) {
+        if (e.first <= m_fdns.size()) m_refs[e.first - 1]++;
+        if (e.second == ".") {
+            if (e.first != f->number)
+                m_treeErrors << QString("%1: its . names fdn %2, not itself (%3)")
+                                    .arg(shownPath(at), QString::number(e.first), QString::number(f->number));
+            dot = true;
+        } else if (e.second == "..") {
+            if (e.first != parentFdn)
+                m_treeErrors << QString("%1: its .. names fdn %2, not its parent (%3)")
+                                    .arg(shownPath(at), QString::number(e.first), QString::number(parentFdn));
+            dotdot = true;
+        } else {
+            const int node = addNode(at, e.second, e.first);
+            if (names.contains(e.second))
+                m_treeErrors << QString("%1: the name is in its directory twice").arg(shownPath(node));
+            names.insert(e.second);
+            checkName(node, e.second);
+            m_nodes[node].problem = countEntry(e.first, dirsSeen);
+        }
+    }
+    if (!dot) m_treeErrors << QString("%1: no . entry").arg(shownPath(at));
+    if (!dotdot) m_treeErrors << QString("%1: no .. entry").arg(shownPath(at));
+}
+
+int Fs::addNode(int parent, const QByteArray &name, int fdn) {
+    Node n;
+    n.name = QString::fromLatin1(name);
+    n.fdn = fdn;
+    n.parent = parent;
+    const int node = m_nodes.size();
+    m_nodes[parent].kids << node;
+    m_nodes << n;
+    return node;
+}
+
+void Fs::checkName(int node, const QByteArray &name) {
+    bool odd = name.isEmpty();
+    for (char c : name) if (uchar(c) < 0x20 || uchar(c) >= 0x7F || c == '/') odd = true;
+    if (odd) m_treeWarnings << QString("%1: a name with characters other than printable ASCII").arg(shownPath(node));
+}
+
+// What an entry names, counted as a file or a directory; returns what is wrong with it, if anything.
+QString Fs::countEntry(int number, QSet<int> *dirsSeen) {
+    const Fdn *f = fdn(number);
+    if (!f)
+        return QString("its entry names fdn %1, beyond the fdn list (%2 fdns)").arg(number).arg(m_fdns.size());
+    if (!f->busy()) return QString("its entry names fdn %1, which is free").arg(number);
+    if (!f->knownType()) return QString("fdn %1 has an unknown type (%2)").arg(number).arg(f->typeText());
+    if (f->isDir()) {
+        ++m_dirs;
+        if (dirsSeen->contains(number))
+            return QString("a directory (fdn %1) already named in another place").arg(number);
+        dirsSeen->insert(number);
+        return QString();
+    }
+    ++m_files;
+    QString why;
+    return blocksOf(*f, nullptr, nullptr, nullptr, &why) ? QString() : why;
 }
 
 int Fs::find(const QStringList &parts) const {
@@ -443,88 +463,108 @@ void Fs::usage(dw::fs::UsageSink *sink) const {
         if (!marked[int(b)]) mark(b, Use::Lost, -1);
 }
 
-dw::fs::Report Fs::check() const {
+// What check() works with: the report, and what holds each block and fdn met so far.
+struct Fs::Checking {
     dw::fs::Report r;
-    if (m_nodes.isEmpty()) { r.errors << "no disc"; return r; }
-    auto path = [this](int node) { return printable("/" + pathOf(node).join('/')); };
-    if (shortImage())
-        r.errors << QString("the image ends at block %1, but the volume goes on to block %2").arg(imageBlocks() - 1).arg(m_sir.lastBlock);
-    r.errors << m_treeErrors;
-    r.warnings << m_treeWarnings;
-
-    // the files and directories reached, each fdn once: its problem, its blocks, its link count
     QHash<qint64, QString> owner;                // block -> what holds it
     QStringList twice;
-    auto own = [&](qint64 b, const QString &who) {
-        auto it = owner.constFind(b);
-        if (it != owner.constEnd()) { twice << QString("block %1 is in both %2 and %3").arg(b).arg(it.value(), who); return; }
-        owner.insert(b, who);
-    };
-    QSet<int> reached;
-    for (int i = 0; i < m_nodes.size(); ++i) {
-        const Node &n = m_nodes[i];
-        if (!n.problem.isEmpty()) r.errors << QString("%1: %2").arg(i == 0 ? QString("/") : path(i), n.problem);
-        const Fdn *f = fdnOf(n);
-        if (!f || !f->busy() || !f->knownType() || reached.contains(n.fdn)) continue;
-        reached.insert(n.fdn);
-        if (m_refs[n.fdn - 1] != f->links)
-            r.errors << QString("%1: its link count is %2, but %3 directory entr%4 name%5 it")
-                            .arg(i == 0 ? QString("/") : path(i), QString::number(f->links),
-                                 QString::number(m_refs[n.fdn - 1]), m_refs[n.fdn - 1] == 1 ? "y" : "ies",
-                                 m_refs[n.fdn - 1] == 1 ? "s" : "");
-        QVector<qint64> data, indirect, beyond;
-        QString why;
-        if (!blocksOf(*f, &data, &indirect, &beyond, &why)) continue;              // the node's problem says so
-        const QString who = i == 0 ? QString("/") : path(i);
-        for (qint64 b : std::as_const(data)) if (b) own(b, who);
-        for (qint64 b : std::as_const(indirect)) own(b, who + " (an indirect block)");
-        for (qint64 b : std::as_const(beyond)) own(b, who);
-        if (!beyond.isEmpty())
-            r.warnings << QString("%1: its block map holds %2 block%3 after the end of its size")
-                              .arg(who, QString::number(beyond.size()), beyond.size() == 1 ? "" : "s");
-    }
+    QSet<int> reached;                           // the fdns of the files and directories in the tree
 
-    // the free list
+    void own(qint64 b, const QString &who) {
+        const auto it = owner.constFind(b);
+        if (it == owner.constEnd()) owner.insert(b, who);
+        else twice << QString("block %1 is in both %2 and %3").arg(b).arg(it.value(), who);
+    }
+};
+
+dw::fs::Report Fs::check() const {
+    Checking c;
+    if (m_nodes.isEmpty()) { c.r.errors << "no disc"; return c.r; }
+    if (shortImage())
+        c.r.errors << QString("the image ends at block %1, but the volume goes on to block %2")
+                          .arg(imageBlocks() - 1).arg(m_sir.lastBlock);
+    c.r.errors << m_treeErrors;
+    c.r.warnings << m_treeWarnings;
+    for (int i = 0; i < m_nodes.size(); ++i) checkNode(i, &c);
+    checkFreeList(&c);
+    checkFdns(&c);
+    // blocks that belong to nothing (only meaningful when everything could be followed)
+    if (c.r.errors.isEmpty()) {
+        qint64 lost = 0;
+        for (qint64 b = m_sir.firstDataBlock(); b <= m_sir.lastBlock; ++b) if (!c.owner.contains(b)) ++lost;
+        if (lost)
+            c.r.warnings << QString("%1 block%2 of the volume %3 neither free nor in a file")
+                                .arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "is" : "are");
+    }
+    c.r.info << QString("%1 files and %2 directories; %3 of %4 blocks free; %5 of %6 fdns free")
+                    .arg(m_files).arg(m_dirs + 1).arg(m_sir.freeBlocks).arg(m_sir.volumeBlocks())
+                    .arg(m_sir.freeFdns).arg(m_fdns.size());
+    return c.r;
+}
+
+// A file or directory of the tree: its problem, and, each fdn once, its link count and its blocks.
+void Fs::checkNode(int i, Checking *c) const {
+    const Node &n = m_nodes[i];
+    const QString who = i == 0 ? QString("/") : shownPath(i);
+    if (!n.problem.isEmpty()) c->r.errors << QString("%1: %2").arg(who, n.problem);
+    const Fdn *f = fdnOf(n);
+    if (!f || !f->busy() || !f->knownType() || c->reached.contains(n.fdn)) return;
+    c->reached.insert(n.fdn);
+    const int refs = m_refs[n.fdn - 1];
+    if (refs != f->links)
+        c->r.errors << QString("%1: its link count is %2, but %3 directory entr%4 name%5 it")
+                           .arg(who, QString::number(f->links), QString::number(refs), refs == 1 ? "y" : "ies",
+                                refs == 1 ? "s" : "");
+    QVector<qint64> data, indirect, beyond;
+    QString why;
+    if (!blocksOf(*f, &data, &indirect, &beyond, &why)) return;                    // the node's problem says so
+    for (qint64 b : std::as_const(data)) if (b) c->own(b, who);
+    for (qint64 b : std::as_const(indirect)) c->own(b, who + " (an indirect block)");
+    for (qint64 b : std::as_const(beyond)) c->own(b, who);
+    if (!beyond.isEmpty())
+        c->r.warnings << QString("%1: its block map holds %2 block%3 after the end of its size")
+                             .arg(who, QString::number(beyond.size()), beyond.size() == 1 ? "" : "s");
+}
+
+// The free list, and with it the blocks found in two places.
+void Fs::checkFreeList(Checking *c) const {
     QVector<qint64> free;
     QString why;
-    if (!freeList(&free, &why)) r.errors << (why.startsWith("the free list") ? why : "the free list: " + why);
-    for (qint64 b : std::as_const(free)) own(b, "the free list");
+    if (!freeList(&free, &why)) c->r.errors << (why.startsWith("the free list") ? why : "the free list: " + why);
+    for (qint64 b : std::as_const(free)) c->own(b, "the free list");
     if (free.size() != m_sir.freeBlocks)
-        r.errors << QString("the SIR counts %1 free blocks, but its free list %3 %2").arg(m_sir.freeBlocks).arg(free.size())
-                        .arg(why.isEmpty() ? "holds" : "holds, as far as it can be followed,");
-    r.errors << twice.mid(0, 10);
-    if (twice.size() > 10) r.errors << QString("... and %1 more block%2 in two places").arg(twice.size() - 10).arg(twice.size() == 11 ? "" : "s");
+        c->r.errors << QString("the SIR counts %1 free blocks, but its free list %3 %2")
+                           .arg(m_sir.freeBlocks).arg(free.size())
+                           .arg(why.isEmpty() ? "holds" : "holds, as far as it can be followed,");
+    c->r.errors << c->twice.mid(0, 10);
+    const int more = c->twice.size() - 10;
+    if (more > 0) c->r.errors << QString("... and %1 more block%2 in two places").arg(more).arg(more == 1 ? "" : "s");
+}
 
-    // the fdns
+// The free fdns as the SIR counts and lists them, and those in use that no directory names.
+void Fs::checkFdns(Checking *c) const {
     int freeFdns = 0;
     QVector<int> orphans;
     for (const Fdn &f : m_fdns) {
         if (!f.busy()) ++freeFdns;
-        else if (!reached.contains(f.number)) orphans << f.number;
+        else if (!c->reached.contains(f.number)) orphans << f.number;
     }
-    if (freeFdns != m_sir.freeFdns) r.errors << QString("the SIR counts %1 free fdns, but %2 are free").arg(m_sir.freeFdns).arg(freeFdns);
+    if (freeFdns != m_sir.freeFdns)
+        c->r.errors << QString("the SIR counts %1 free fdns, but %2 are free").arg(m_sir.freeFdns).arg(freeFdns);
     for (int n : m_sir.listedFdns) {
         const Fdn *f = fdn(n);
-        if (!f) r.errors << QString("the SIR's list of free fdns names fdn %1, beyond the fdn list").arg(n);
-        else if (f->busy()) r.errors << QString("the SIR's list of free fdns names fdn %1, which is in use").arg(n);
+        if (!f)
+            c->r.errors << QString("the SIR's list of free fdns names fdn %1, beyond the fdn list").arg(n);
+        else if (f->busy())
+            c->r.errors << QString("the SIR's list of free fdns names fdn %1, which is in use").arg(n);
     }
-    if (!orphans.isEmpty()) {
-        QStringList some;
-        const auto first = orphans.mid(0, 8);
-        for (int n : first) some << QString::number(n);
-        r.warnings << QString("%1 fdn%2 in use but in no directory (%3%4)").arg(orphans.size()).arg(orphans.size() == 1 ? " is" : "s are")
-                          .arg(some.join(", ")).arg(orphans.size() > 8 ? ", ..." : "");
-    }
-
-    // blocks that belong to nothing (only meaningful when everything could be followed)
-    if (r.errors.isEmpty()) {
-        qint64 lost = 0;
-        for (qint64 b = m_sir.firstDataBlock(); b <= m_sir.lastBlock; ++b) if (!owner.contains(b)) ++lost;
-        if (lost) r.warnings << QString("%1 block%2 of the volume %3 neither free nor in a file").arg(lost).arg(lost == 1 ? "" : "s").arg(lost == 1 ? "is" : "are");
-    }
-    r.info << QString("%1 files and %2 directories; %3 of %4 blocks free; %5 of %6 fdns free")
-                  .arg(m_files).arg(m_dirs + 1).arg(m_sir.freeBlocks).arg(m_sir.volumeBlocks()).arg(m_sir.freeFdns).arg(m_fdns.size());
-    return r;
+    if (orphans.isEmpty()) return;
+    QStringList some;
+    const auto first = orphans.mid(0, 8);
+    for (int n : first) some << QString::number(n);
+    c->r.warnings << QString("%1 fdn%2 in use but in no directory (%3%4)")
+                         .arg(orphans.size()).arg(orphans.size() == 1 ? " is" : "s are")
+                         .arg(some.join(", ")).arg(orphans.size() > 8 ? ", ..." : "");
 }
 
 } // namespace UniFlex

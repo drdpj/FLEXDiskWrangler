@@ -25,6 +25,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -178,6 +179,17 @@ public:
 
 private:
     bool readDir(const Fdn &f, QVector<QPair<int, QByteArray>> *entries, QString *why) const;
+    QString shownPath(int node) const;
+    // reload()'s steps
+    void readEntries(int at, QSet<int> *dirsSeen);
+    int addNode(int parent, const QByteArray &name, int fdn);
+    void checkName(int node, const QByteArray &name);
+    QString countEntry(int number, QSet<int> *dirsSeen);
+    // check()'s steps
+    struct Checking;
+    void checkNode(int node, Checking *c) const;
+    void checkFreeList(Checking *c) const;
+    void checkFdns(Checking *c) const;
     bool blockOk(qint64 b, const char *what, QString *why) const;
     dw::device::Linear m_disc;
     Sir m_sir;
