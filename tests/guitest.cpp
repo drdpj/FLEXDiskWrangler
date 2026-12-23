@@ -33,6 +33,7 @@
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMimeData>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -102,6 +103,97 @@ static void chooseFolder(const QString &dir) {
         f->findChild<QLineEdit *>("fileNameEdit")->setText(dir);
         QMetaObject::invokeMethod(f, "accept");
     });
+}
+
+// Answers what Extract and New disc image ask: the file dialog with path, the program's own dialog with its OK, a
+// question with the button given, its text kept.
+class Answers : public QObject {
+public:
+    QString path, asked;
+    QMessageBox::StandardButton button = QMessageBox::No;
+    Answers() {
+        connect(&m_tick, &QTimer::timeout, this, [this] {
+            auto *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!d) return;
+            if (d->property("answered").toBool()) {          // back at it: it asked, and was told No
+                if (qobject_cast<QFileDialog *>(d)) d->reject();
+                return;
+            }
+            d->setProperty("answered", true);
+            if (auto *f = qobject_cast<QFileDialog *>(d)) {
+                f->findChild<QLineEdit *>("fileNameEdit")->setText(path);
+                QMetaObject::invokeMethod(f, "accept", Qt::QueuedConnection);     // it may ask: not in the timer's slot
+            } else if (auto *b = qobject_cast<QMessageBox *>(d)) {
+                asked += b->text();
+                if (QAbstractButton *x = b->button(button)) x->click(); else b->reject();
+            } else {
+                d->accept();
+            }
+        });
+        m_tick.start(30);
+    }
+private:
+    QTimer m_tick;
+};
+
+static QByteArray slurp(const QString &path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+}
+
+static bool spit(const QString &path, const QByteArray &bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+}
+
+// Extract never overwrites a file without asking (deliberate change 26): No and Yes for a row, where the folder
+// holds a file of the name there.
+static void extractAsks(MainWindow *w, const QString &pane, const QString &row, const QString &there) {
+    QTreeWidget *t = w->pane(pane);
+    Answers a;
+    QTemporaryDir td;
+    const auto extract = [&](QMessageBox::StandardButton answer) {
+        a.button = answer;
+        a.asked.clear();
+        w->action(Act::Extract)->trigger();
+        QApplication::processEvents();
+        return a.asked;
+    };
+    t->clearSelection();
+    QTreeWidgetItem *it = rowNamed(t, row);
+    CHECK(it, row + " is listed");
+    if (!it) return;
+    it->setSelected(true);
+    w->updateUi();
+    a.path = td.path() + "/empty";
+    QDir().mkpath(a.path);
+    QString asked = extract(QMessageBox::No);
+    const QByteArray bytes = slurp(a.path + "/" + there);
+    CHECK(asked.isEmpty() && bytes != "<missing>", "nothing there: " + there + " written, not asked: " + asked);
+    a.path = td.path() + "/used";
+    CHECK(spit(a.path + "/" + there, "mine"), "a file of that name there");
+    asked = extract(QMessageBox::No);
+    CHECK(asked == there + " already exists in that folder. Overwrite it?", "asked: " + asked);
+    CHECK(slurp(a.path + "/" + there) == "mine" && QDir(a.path).entryList(QDir::Files).size() == 1,
+          "No: it is as it was, and nothing else written");
+    CHECK(!extract(QMessageBox::Yes).isEmpty() && slurp(a.path + "/" + there) == bytes, "Yes: overwritten");
+}
+
+// New disc image, a name typed without its extension: added, and a file of that name asked about (deliberate change
+// 26).
+static void newImageAsks(MainWindow *w) {
+    Answers a;
+    QTemporaryDir td;
+    a.path = td.path() + "/untitled";
+    const QString file = a.path + ".dsk";
+    CHECK(spit(file, "mine"), "a file called untitled.dsk");
+    QMetaObject::invokeMethod(w, "newImageDialog", Qt::DirectConnection);
+    CHECK(a.asked == "untitled.dsk already exists in that folder. Overwrite it?", "asked: " + a.asked);
+    CHECK(slurp(file) == "mine" && !QFileInfo::exists(a.path), "No: it is as it was, and nothing made");
+    a.button = QMessageBox::Yes;
+    QMetaObject::invokeMethod(w, "newImageDialog", Qt::DirectConnection);
+    CHECK(QFileInfo(file).size() > 1000 && !QFileInfo::exists(a.path), "Yes: the new image");
 }
 
 int main(int argc, char **argv) {
@@ -182,6 +274,11 @@ int main(int argc, char **argv) {
     QFile f(out.path() + "/readme.txt");
     CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == disc, "README.TXT exactly as stored");
     CHECK(QFileInfo(out.path() + "/prog.cmd").lastModified().date() == QDate(1999, 12, 31), "dated as on the disc");
+
+    printf("Extract where files are already\n");
+    dw::ui::DiscWindow::autoAnswer = false;
+    extractAsks(w, "flex", "README.TXT", "readme.txt");
+    dw::ui::DiscWindow::autoAnswer = true;
 
     printf("Copy, Properties, Disc information, Check\n");
     w->copySelected();
@@ -424,6 +521,9 @@ int main(int argc, char **argv) {
     CHECK(w6->document()->disc().validateAll().ok(), "Check disc: clean");
     w6->editProperties();
     CHECK(w6->statusBar()->currentMessage() == "properties shown", "Properties");
+    dw::ui::DiscWindow::autoAnswer = false;
+    extractAsks(w6, "uniflex", "src", "notes");          // a folder's files: flat
+    dw::ui::DiscWindow::autoAnswer = true;
     delete w6;
 
     auto *w7 = new MainWindow;
@@ -729,6 +829,13 @@ int main(int argc, char **argv) {
                                     : "Volume: \"V%1%2\", number 7"),
               preset + ": " + text);
         QFile::remove(work.path() + "/percent.dsk");
+    }
+    printf("New disc image where the file is already\n");
+    {
+        MainWindow n;
+        dw::ui::DiscWindow::autoAnswer = false;
+        newImageAsks(&n);
+        dw::ui::DiscWindow::autoAnswer = true;
     }
     printf(fails ? "%d FAILED\n" : "ALL OK\n", fails);
     return fails ? 1 : 0;

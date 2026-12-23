@@ -707,8 +707,11 @@ void MainWindow::newImageDialog() {
     if (chosen && chosen->containers.contains("edsk")) filters << edsk;
     if (chosen && chosen->containers.contains("dsk")) filters << sdsk;
     QString filter = raw;
-    const QString p = QFileDialog::getSaveFileName(this, "New disc image", st.value("lastDir").toString() + "/" + base + ".dsk",
-                                                   filters.join(";;"), &filter);
+    QString p = QFileDialog::getSaveFileName(this, "New disc image",
+                                             st.value("lastDir").toString() + "/" + base + ".dsk",
+                                             filters.join(";;"), &filter);
+    if (p.isEmpty()) return;
+    p = withExtension("New disc image", p, filter == imd ? "imd" : "dsk");
     if (p.isEmpty()) return;
     st.setValue("lastDir", QFileInfo(p).absolutePath());
     const dw::device::Kind kind = filter == imd ? dw::device::Kind::Imd : filter == edsk ? dw::device::Kind::Edsk

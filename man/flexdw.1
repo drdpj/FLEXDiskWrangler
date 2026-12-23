@@ -185,6 +185,11 @@ A FLEX file comes out in whole sectors, a random-access file without its sector 
 .TP
 .BI \-\-manifest= FILE
 Also write a retro-files manifest of what was extracted.
+A
+.I FILE
+already there is only replaced with
+.BR \-\-replace ;
+otherwise nothing is written and the run stops with exit status 5.
 .TP
 .BR \-\-replace ", " \-\-skip
 What to do with a host file of the same name: replace it, or leave it and go on.
