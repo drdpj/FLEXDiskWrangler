@@ -201,6 +201,7 @@ void MainWindow::uniflexInfo() {
     l << QString("<b>Files:</b> %1 files in %2 directories").arg(fs.fileCount()).arg(fs.dirCount() + 1);
     if (s.flawed) l << QString("<b>Flawed blocks:</b> %1").arg(s.flawed);
     if (fs.shortImage()) l << QString("<b>The image is short:</b> it ends at block %1, before the volume does").arg(fs.imageBlocks() - 1);
+    if (const QString sides = m_doc.disc().sameSidesWarning(); !sides.isEmpty()) l << "<b>Note:</b> " + sides;
     if (autoAnswer) { showMessage("info shown"); return; }
     QDialog dlg(this);
     dlg.setWindowTitle("Disc information");

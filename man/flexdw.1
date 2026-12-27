@@ -112,6 +112,7 @@ Print the version and the DiskWranglerCore version.
 .PP
 What the image is: the container, the detection result and the other readings, and the volume with its name and
 free space.
+It also says when both sides hold the same data: side 1 may not have been read when the image was made.
 .SS check
 .B flexdw check
 .I image
@@ -183,6 +184,8 @@ Names are lower-cased.
 A FLEX file comes out in whole sectors, a random-access file without its sector map.
 If a file can't be written whole (the computer's disc is full, say), the run stops with exit status 1 and the files
 already there are left as they were.
+A file on the disc that can't be read (it has lost a sector, say) is left out and named, and the others are still
+extracted; the exit status is then 1.
 .RS
 .TP
 .BI \-\-manifest= FILE

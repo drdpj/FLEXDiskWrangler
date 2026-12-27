@@ -425,6 +425,7 @@ void MainWindow::discInfo() {
                             : QString("a loader, linked to %1 (%2)").arg(to.toHtmlEscaped(), link.toString());
     }
     l << "<b>Boot loader:</b> " + boot;
+    if (const QString sides = m_doc.disc().sameSidesWarning(); !sides.isEmpty()) l << "<b>Note:</b> " + sides;
     if (autoAnswer) { showMessage("info shown"); return; }
     QDialog dlg(this);
     dlg.setWindowTitle("Disc information");
